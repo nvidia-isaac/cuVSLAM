@@ -122,8 +122,10 @@ Repository secrets, split read from write so fork-reachable jobs never hold a ke
   of the mean, or of min/max. Broken / flaky, next to Failed, counts the failed sequences that failed in every
   configuration and in some; a collapsed "Failed sequences" section lists them. FPS is the last column. A note naming
   the configurations precedes the Tracking and Place recognition tables, each with its own note below it.
-  `aggregate --values-only` drops the changes, the Broken / flaky column, the regression check, and the
-  failed-sequence list for release notes. Temporary per-config `eval-kpis-staging-<version>-<slug>` and
+  `aggregate --values-only` renders `kpi-release.md` for the draft Release notes: it drops the changes, the Failed
+  and Broken / flaky columns, the regression check, and the failed-sequence list, and only notes which prefixes leave
+  sequences over the tracking-quality limits out of the accuracy means. The evaluation tarball keeps the full
+  `kpi-combined.md`. Temporary per-config `eval-kpis-staging-<version>-<slug>` and
   `eval-reports-staging-<version>-<slug>` artifacts, raw per-config JSON, reports, and history remain namespaced by
   `platform-cuda-ubuntu`. `RUN_ID` is the UTC date. After aggregation, staging artifacts are replaced by
   `cuvslam-evaluation-<version>.tar.gz`.
