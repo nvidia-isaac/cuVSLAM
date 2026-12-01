@@ -797,11 +797,24 @@ def render_failed_sequences(classified, config_count):
     return "\n<details><summary>Failed sequences</summary>\n\n" + "\n".join(lines) + "\n\n</details>\n"
 
 
+def excluding_prefixes(classified):
+    return sorted({display_dataset_key(row).split("-")[0] for row, c in classified.items() if c["excluded"]})
+
+
 def sequence_check_note(classified):
-    rows = sorted({display_dataset_key(row).split("-")[0] for row, c in classified.items() if c["excluded"]})
+    rows = excluding_prefixes(classified)
     if not rows:
         return ""
     return f" Failed sequences are excluded from ATE, ARE, ATE RMSE and ARE RMSE for {', '.join(rows)}."
+
+
+def sequence_limit_note(classified):
+    """sequence_check_note without naming failures, for release notes."""
+    rows = excluding_prefixes(classified)
+    if not rows:
+        return ""
+    return (f" ATE, ARE, ATE RMSE and ARE RMSE for {', '.join(rows)} leave out sequences that exceed the "
+            "tracking-quality limits.")
 
 
 def dataset_sort_key(folder):
@@ -1067,9 +1080,11 @@ def baseline_note(config_reports):
             f"worse than all of them{fps}")
 
 
-def render_tables(note, tracking, tracking_note, vpr, tracking_extra=None, **table_args):
+def render_tables(note, tracking, tracking_note, vpr, tracking_extra=None, tracking_metrics=REQUIRED_METRICS,
+                  **table_args):
     """The note on both tables, then each table under its title with its own note."""
-    text = (f"_{note}_\n\n**Tracking**\n\n" + create_table(tracking, extra=tracking_extra, **table_args)
+    text = (f"_{note}_\n\n**Tracking**\n\n"
+            + create_table(tracking, tracking_metrics, extra=tracking_extra, **table_args)
             + f"\n_{tracking_note}_\n")
     if vpr:
         text += "\n**Place recognition**\n\n" + create_table(vpr, VPR_METRICS, **table_args) + f"\n_{VPR_NOTE}_\n"
@@ -1163,8 +1178,8 @@ def aggregate_reports(config_reports):
 def render_aggregate_report(config_reports, *, values_only=False):
     """Render the cross-configuration tables with their notes.
 
-    values_only drops the Δ lines, the Broken / flaky column, the regression
-    list, and the failed-sequence list, for release notes.
+    values_only drops the Δ lines, the Failed and Broken / flaky columns, the
+    regression list, and the failed-sequence list, for release notes.
     """
     organized = aggregate_reports(config_reports)
     tracking, vpr = split_rows(organized)
@@ -1172,10 +1187,12 @@ def render_aggregate_report(config_reports, *, values_only=False):
     count = len(config_reports)
     configs = ", ".join(f"`{config}`" for config, _ in config_reports)
     note = f"Across {count} configuration{'s' if count != 1 else ''}: {configs}. Values are mean ± population σ."
-    tracking_note = "Losts and Failed are min–max. Failed counts the sequences that failed in a configuration"
     if values_only:
-        tracking_note += "." + sequence_check_note(classified)
-        return render_tables(note, tracking, tracking_note, vpr, aggregate=True, diffs=False)
+        tracking_note = "Losts are min–max." + sequence_limit_note(classified)
+        metrics = [metric for metric in REQUIRED_METRICS if metric != "Failed"]
+        return render_tables(note, tracking, tracking_note, vpr, tracking_metrics=metrics, aggregate=True,
+                             diffs=False)
+    tracking_note = "Losts and Failed are min–max. Failed counts the sequences that failed in a configuration"
     results = baseline_results(config_reports)
     apply_baseline_deltas(organized, results)
     note += f" {baseline_note(config_reports)}."
@@ -1267,7 +1284,7 @@ def build_argument_parser():
     aggregate.add_argument("-i", "--input", action="append", required=True, metavar="CONFIG=PATH")
     aggregate.add_argument("-o", "--output", default="-")
     aggregate.add_argument("--values-only", action="store_true",
-                           help="omit diffs and broken/flaky sequence counts (release notes)")
+                           help="omit diffs, regressions, and failed-sequence counts and lists (release notes)")
     aggregate.set_defaults(func=aggregate_command)
 
     drift = commands.add_parser("drift", help="render the soft drift report as text")
