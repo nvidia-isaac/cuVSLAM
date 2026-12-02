@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -144,7 +145,12 @@ std::vector<Pose> MakeKeyframes(const Scenario& scenario, const imu::ImuCalibrat
 double MaxVelocityError(const std::vector<Pose>& poses, const Scenario& scenario) {
   double max_error = 0;
   for (size_t i = 0; i < poses.size(); i++) {
-    max_error = std::max(max_error, (poses[i].velocity.cast<double>() - scenario.Velocity(i)).norm());
+    const double error = (poses[i].velocity.cast<double>() - scenario.Velocity(i)).norm();
+    // std::max would skip a NaN error.
+    if (!std::isfinite(error)) {
+      return std::numeric_limits<double>::infinity();
+    }
+    max_error = std::max(max_error, error);
   }
   return max_error;
 }
