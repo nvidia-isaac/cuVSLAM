@@ -60,17 +60,11 @@
 
 namespace cuvslam::sba_imu::opengv_eigensolver {
 
-void fillSummationTerms(const std::vector<Eigen::Vector3d>& bearings1, const std::vector<Eigen::Vector3d>& bearings2,
-                        Eigen::Matrix3d& xxF, Eigen::Matrix3d& yyF, Eigen::Matrix3d& zzF, Eigen::Matrix3d& xyF,
-                        Eigen::Matrix3d& yzF, Eigen::Matrix3d& zxF) {
+SummationTerms fillSummationTerms(const std::vector<Eigen::Vector3d>& bearings1,
+                                  const std::vector<Eigen::Vector3d>& bearings2) {
   assert(bearings1.size() == bearings2.size());
 
-  xxF = Eigen::Matrix3d::Zero();
-  yyF = Eigen::Matrix3d::Zero();
-  zzF = Eigen::Matrix3d::Zero();
-  xyF = Eigen::Matrix3d::Zero();
-  yzF = Eigen::Matrix3d::Zero();
-  zxF = Eigen::Matrix3d::Zero();
+  SummationTerms terms;
 
   // Fill summation terms
   for (size_t i = 0; i < bearings1.size(); i++) {
@@ -78,18 +72,24 @@ void fillSummationTerms(const std::vector<Eigen::Vector3d>& bearings1, const std
     const Eigen::Vector3d& f2 = bearings2[i];
     Eigen::Matrix3d F = f2 * f2.transpose();
 
-    xxF = xxF + f1[0] * f1[0] * F;
-    yyF = yyF + f1[1] * f1[1] * F;
-    zzF = zzF + f1[2] * f1[2] * F;
-    xyF = xyF + f1[0] * f1[1] * F;
-    yzF = yzF + f1[1] * f1[2] * F;
-    zxF = zxF + f1[2] * f1[0] * F;
+    terms.xxF = terms.xxF + f1[0] * f1[0] * F;
+    terms.yyF = terms.yyF + f1[1] * f1[1] * F;
+    terms.zzF = terms.zzF + f1[2] * f1[2] * F;
+    terms.xyF = terms.xyF + f1[0] * f1[1] * F;
+    terms.yzF = terms.yzF + f1[1] * f1[2] * F;
+    terms.zxF = terms.zxF + f1[2] * f1[0] * F;
   }
+  return terms;
 }
 
-Eigen::Matrix3d composeM(const Eigen::Matrix3d& xxF, const Eigen::Matrix3d& yyF, const Eigen::Matrix3d& zzF,
-                         const Eigen::Matrix3d& xyF, const Eigen::Matrix3d& yzF, const Eigen::Matrix3d& zxF,
-                         const Eigen::Matrix3d& R) {
+Eigen::Matrix3d composeM(const SummationTerms& terms, const Eigen::Matrix3d& R) {
+  const Eigen::Matrix3d& xxF = terms.xxF;
+  const Eigen::Matrix3d& yyF = terms.yyF;
+  const Eigen::Matrix3d& zzF = terms.zzF;
+  const Eigen::Matrix3d& xyF = terms.xyF;
+  const Eigen::Matrix3d& yzF = terms.yzF;
+  const Eigen::Matrix3d& zxF = terms.zxF;
+
   Eigen::Matrix3d M;
 
   // Fill the matrix M using the precomputed summation terms
@@ -149,7 +149,12 @@ Eigen::Matrix3d composeM(const Eigen::Matrix3d& xxF, const Eigen::Matrix3d& yyF,
   return M;
 }
 
-double getSmallestEV(const Eigen::Matrix3d& M) {
+double getSmallestEV(const Eigen::Matrix3d& matrix) {
+  // The closed form loses the spread of eigenvalues that are close relative to their mean, so it is applied to M,
+  // whose eigenvalues are those of the matrix minus their mean.
+  const double mean = matrix.trace() / 3.0;
+  const Eigen::Matrix3d M = matrix - mean * Eigen::Matrix3d::Identity();
+
   // Retrieve the smallest Eigenvalue by the following closed form solution
   double b = -M(0, 0) - M(1, 1) - M(2, 2);
   double c =
@@ -162,7 +167,7 @@ double getSmallestEV(const Eigen::Matrix3d& M) {
 
   // t is zero exactly when all three eigenvalues are equal, which leaves s/sqrt(t) undefined
   if (t <= 0.0) {
-    return -b / 3.0;
+    return mean - b / 3.0;
   }
 
   double alpha = acos(std::clamp(s / sqrt(t), -1.0, 1.0));
@@ -174,7 +179,7 @@ double getSmallestEV(const Eigen::Matrix3d& M) {
 
   double k = w * y;
   double smallestEV = (-b - 2 * k) / 3;
-  return smallestEV;
+  return mean + smallestEV;
 }
 
 }  // namespace cuvslam::sba_imu::opengv_eigensolver

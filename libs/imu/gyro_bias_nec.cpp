@@ -75,7 +75,7 @@ Eigen::Matrix3d ExpSO3(const Eigen::Vector3d& rotation_vector) {
 // What two consecutive keyframes i and j = i + 1 contribute to the cost.
 struct KeyframePair {
   // Summation terms of the matched bearings with keyframe i as the first view ([1], Section 2.4).
-  Eigen::Matrix3d xxF, yyF, zzF, xyF, yzF, zxF;
+  opengv_eigensolver::SummationTerms terms;
   // Preintegrated rotation imu_i_from_imu_j, its gyro bias Jacobian, and the bias it was integrated with.
   Eigen::Matrix3d delta_rotation;
   Eigen::Matrix3d bias_jacobian;
@@ -92,8 +92,7 @@ Eigen::Matrix3d CameraRotation(const KeyframePair& pair, const Eigen::Matrix3d& 
 }
 
 Eigen::Matrix3d ComposeM(const KeyframePair& pair, const Eigen::Matrix3d& Rbc, const Eigen::Vector3d& gyro_bias) {
-  return opengv_eigensolver::composeM(pair.xxF, pair.yyF, pair.zzF, pair.xyF, pair.yzF, pair.zxF,
-                                      CameraRotation(pair, Rbc, gyro_bias));
+  return opengv_eigensolver::composeM(pair.terms, CameraRotation(pair, Rbc, gyro_bias));
 }
 
 // [2], Eq. (8): the sum over the pairs of the smallest eigenvalue of M ([1], Eq. (2)).
@@ -315,8 +314,7 @@ Vector3T SolveGyroBiasNec(const std::vector<Pose>& poses,
     }
 
     KeyframePair& pair = pairs.emplace_back();
-    opengv_eigensolver::fillSummationTerms(bearings_i, bearings_j, pair.xxF, pair.yyF, pair.zzF, pair.xyF, pair.yzF,
-                                           pair.zxF);
+    pair.terms = opengv_eigensolver::fillSummationTerms(bearings_i, bearings_j);
     pair.delta_rotation = preintegration.dR.cast<double>();
     pair.bias_jacobian = preintegration.JRg.cast<double>();
     pair.integration_bias = preintegration.GetOriginalGyroBias().cast<double>();

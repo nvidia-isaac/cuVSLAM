@@ -15,6 +15,7 @@
  * of the software or derivative works thereof, you agree to be bound by this License.
  */
 
+#include <cmath>
 #include <random>
 #include <vector>
 
@@ -39,9 +40,7 @@ Eigen::Matrix3d RandomRotation(std::mt19937& rng) {
 
 Eigen::Matrix3d ComposeMFromSums(const std::vector<Eigen::Vector3d>& f1, const std::vector<Eigen::Vector3d>& f2,
                                  const Eigen::Matrix3d& R) {
-  Eigen::Matrix3d xxF, yyF, zzF, xyF, yzF, zxF;
-  fillSummationTerms(f1, f2, xxF, yyF, zzF, xyF, yzF, zxF);
-  return composeM(xxF, yyF, zzF, xyF, yzF, zxF, R);
+  return composeM(fillSummationTerms(f1, f2), R);
 }
 
 Eigen::Matrix3d SumOfNormalOuterProducts(const std::vector<Eigen::Vector3d>& f1, const std::vector<Eigen::Vector3d>& f2,
@@ -87,6 +86,22 @@ TEST(OpenGVEigensolver, SmallestEigenvalueMatchesEigenSolver) {
 TEST(OpenGVEigensolver, SmallestEigenvalueOfTripleEigenvalue) {
   EXPECT_EQ(getSmallestEV(Eigen::Matrix3d::Zero()), 0.0);
   EXPECT_NEAR(getSmallestEV(2.5 * Eigen::Matrix3d::Identity()), 2.5, 1e-12);
+}
+
+TEST(OpenGVEigensolver, SmallestEigenvalueOfNearTripleEigenvalue) {
+  // b * b - 3 * c of this matrix rounds to zero unless the closed form gets it minus its mean eigenvalue.
+  const double half_spread = std::ldexp(1.0, -27);
+  const Eigen::Matrix3d diagonal = Eigen::Vector3d(1 - half_spread, 1, 1 + half_spread).asDiagonal();
+  EXPECT_NEAR(getSmallestEV(diagonal), 1 - half_spread, 1e-12);
+
+  std::mt19937 rng(4);
+  for (double spread : {1e-5, 1e-8}) {
+    for (int trial = 0; trial < 50; trial++) {
+      const Eigen::Matrix3d Q = RandomRotation(rng);
+      const Eigen::Matrix3d M = Q * Eigen::Vector3d(1, 1 + spread, 1 + 2 * spread).asDiagonal() * Q.transpose();
+      EXPECT_NEAR(getSmallestEV(M), 1.0, 1e-12) << "spread " << spread;
+    }
+  }
 }
 
 TEST(OpenGVEigensolver, TrueRelativeRotationMakesNormalsCoplanar) {

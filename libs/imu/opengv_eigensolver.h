@@ -51,11 +51,11 @@
 /*
  * NVIDIA changes to the OpenGV code, licensed under the NVIDIA Community License above:
  * - fillSummationTerms is the summation loop of relative_pose::eigensolver() in src/relative_pose/methods.cpp,
- *   as a function of two bearing vector lists with unit weights.
- * - composeM, from src/relative_pose/modules/eigensolver/modules.cpp, takes a rotation matrix instead of
- *   Cayley parameters, so M is not scaled by the unnormalized Cayley rotation.
- * - getSmallestEV, from the same file, takes M, returns its triple eigenvalue when the closed form degenerates,
- *   and clamps the arccosine argument.
+ *   as a function of two bearing vector lists with unit weights that returns the six terms as SummationTerms.
+ * - composeM, from src/relative_pose/modules/eigensolver/modules.cpp, takes the SummationTerms and a rotation
+ *   matrix instead of Cayley parameters, so M is not scaled by the unnormalized Cayley rotation.
+ * - getSmallestEV, from the same file, takes the matrix, applies the closed form to it minus its mean eigenvalue,
+ *   returns its triple eigenvalue when the closed form degenerates, and clamps the arccosine argument.
  * - The code is reformatted and placed in this namespace.
  */
 
@@ -69,18 +69,25 @@ namespace cuvslam::sba_imu::opengv_eigensolver {
 
 // Summation terms over index-aligned bearing vector pairs (f1[i], f2[i]) with F = f2[i] f2[i]^T:
 // xxF = sum(f1x^2 F), yyF = sum(f1y^2 F), zzF = sum(f1z^2 F), xyF = sum(f1x f1y F), yzF = sum(f1y f1z F),
-// zxF = sum(f1z f1x F). Both lists must have the same size.
-void fillSummationTerms(const std::vector<Eigen::Vector3d>& bearings1, const std::vector<Eigen::Vector3d>& bearings2,
-                        Eigen::Matrix3d& xxF, Eigen::Matrix3d& yyF, Eigen::Matrix3d& zzF, Eigen::Matrix3d& xyF,
-                        Eigen::Matrix3d& yzF, Eigen::Matrix3d& zxF);
+// zxF = sum(f1z f1x F).
+struct SummationTerms {
+  Eigen::Matrix3d xxF = Eigen::Matrix3d::Zero();
+  Eigen::Matrix3d yyF = Eigen::Matrix3d::Zero();
+  Eigen::Matrix3d zzF = Eigen::Matrix3d::Zero();
+  Eigen::Matrix3d xyF = Eigen::Matrix3d::Zero();
+  Eigen::Matrix3d yzF = Eigen::Matrix3d::Zero();
+  Eigen::Matrix3d zxF = Eigen::Matrix3d::Zero();
+};
+
+// The summation terms of two bearing vector lists of the same size.
+SummationTerms fillSummationTerms(const std::vector<Eigen::Vector3d>& bearings1,
+                                  const std::vector<Eigen::Vector3d>& bearings2);
 
 // M = sum(n n^T) with n = f1 x (R f2), from the summation terms, where R rotates vectors of the second view into
 // the frame of the first.
-Eigen::Matrix3d composeM(const Eigen::Matrix3d& xxF, const Eigen::Matrix3d& yyF, const Eigen::Matrix3d& zzF,
-                         const Eigen::Matrix3d& xyF, const Eigen::Matrix3d& yzF, const Eigen::Matrix3d& zxF,
-                         const Eigen::Matrix3d& R);
+Eigen::Matrix3d composeM(const SummationTerms& terms, const Eigen::Matrix3d& R);
 
-// Smallest eigenvalue of the symmetric matrix M, in closed form.
-double getSmallestEV(const Eigen::Matrix3d& M);
+// Smallest eigenvalue of a symmetric matrix, in closed form.
+double getSmallestEV(const Eigen::Matrix3d& matrix);
 
 }  // namespace cuvslam::sba_imu::opengv_eigensolver
