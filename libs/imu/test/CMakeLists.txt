@@ -15,6 +15,7 @@
 set(SOURCES
         imu_pnp_test.cpp
         imu_sba_test.cpp
+        inertial_optimization_test.cpp
         )
 set(LIBS
         imu

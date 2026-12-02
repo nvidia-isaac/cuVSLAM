@@ -45,6 +45,33 @@ public:
   [[nodiscard]] const Vector3T& get_default_gravity() const { return default_gravity; }
 
 private:
+  friend class InertialOptimizerTest;
+
+  // Gyroscope bias that best aligns the preintegrated rotation of each pair of consecutive poses with their visual
+  // relative rotation. Returns false, leaving gyro_bias unchanged, when the poses carry no usable IMU data.
+  static bool EstimateGyroBiasFromRotations(const std::vector<Pose>& poses, Vector3T& gyro_bias);
+
+  // Velocities, gravity and accelerometer bias from the preintegrated velocity and position constraints, which are
+  // linear in all of them once the gyroscope bias is fixed. Returns false, leaving the outputs and the velocities
+  // unchanged, when the system is rank deficient or the gravity magnitude is implausible.
+  bool SolveVelocitiesGravityAccBias(std::vector<Pose>& poses, const Vector3T& gyro_bias, Vector3T& gravity,
+                                     Vector3T& acc_bias) const;
+
+  // Refines the gravity direction with its magnitude fixed to GRAVITY_VALUE, together with the velocities and the
+  // accelerometer bias. Returns false, leaving the outputs and the velocities unchanged, when a linear solve fails.
+  bool RefineGravityDirection(std::vector<Pose>& poses, const Vector3T& gyro_bias, Matrix3T& Rgravity,
+                              Vector3T& acc_bias) const;
+
+  // Weighted linear least squares behind the two stages above. Gravity is gravity_offset + gravity_basis * y for a
+  // 3 x m gravity_basis, and solution = [y, acc_bias, velocity of each pose].
+  bool SolveVelocityPositionConstraints(const std::vector<Pose>& poses, const Vector3T& gyro_bias,
+                                        const Eigen::Vector3d& gravity_offset, const Eigen::MatrixXd& gravity_basis,
+                                        Eigen::VectorXd& solution) const;
+
+  // Rotation from default_gravity's direction to the direction of gravity, about an axis perpendicular to both, so
+  // with no rotation about the gravity axis.
+  Matrix3T RotationToGravity(const Vector3T& gravity) const;
+
   float calc_cost_with_update(const std::vector<Pose>& poses, const Matrix3T& Rgravity, const Vector3T& gyro_bias,
                               const Vector3T& acc_bias, const Eigen::VectorXf& updates, float robustifier) const;
 
