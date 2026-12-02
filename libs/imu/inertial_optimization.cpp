@@ -283,305 +283,9 @@ Matrix3T InertialOptimizer::SolveGravityDirection(const std::vector<Pose>& poses
   Vector3T gravity_dir = -avg_acc_world;
 
   // Rgravity: minimal rotation from default_gravity direction to estimated gravity direction.
-  // FromTwoVectors naturally produces zero rotation around the gravity axis (no yaw bias),
-  // matching the VINS-Fusion yaw-zeroing step.
+  // FromTwoVectors naturally produces zero rotation around the gravity axis (no yaw bias).
   Eigen::Quaternionf q = Eigen::Quaternionf::FromTwoVectors(default_gravity.normalized(), gravity_dir.normalized());
   return q.toRotationMatrix();
-}
-
-Vector3T InertialOptimizer::SolveGyroBias(std::vector<Pose>& poses) {
-  Matrix3T A = Matrix3T::Zero();
-  Vector3T b = Vector3T::Zero();
-
-  for (size_t i = 0; i + 1 < poses.size(); i++) {
-    const Pose& pose_left = poses[i];
-    const Pose& pose_right = poses[i + 1];
-    const auto& preint = pose_left.preintegration;
-
-    // Rotation from visual: R1^T * R2
-    const Matrix3T R1T = pose_left.w_from_imu.linear().transpose();
-    const Matrix3T& R2 = pose_right.w_from_imu.linear();
-
-    // Rotation residual: Log(dR(0)^T * R1^T * R2) at zero gyro bias.
-    // GetDeltaRotation(0) extrapolates to zero bias via the Jacobian, giving
-    // the correct residual even when the preintegration was done at non-zero bias.
-    Vector3T rot_error;
-    math::Log(rot_error, preint.GetDeltaRotation(Vector3T::Zero()).transpose() * R1T * R2);
-
-    // Linear system: JRg * delta_bg = rot_error
-    A += preint.JRg.transpose() * preint.JRg;
-    b += preint.JRg.transpose() * rot_error;
-  }
-
-  // Solve A * delta_bg = b
-  Vector3T gyro_bias = A.ldlt().solve(b);
-
-  // Update preintegrations with the estimated gyro bias
-  for (size_t i = 0; i + 1 < poses.size(); i++) {
-    poses[i].gyro_bias = gyro_bias;
-    poses[i].preintegration.SetNewBias(gyro_bias, Vector3T::Zero());
-  }
-  if (!poses.empty()) {
-    poses.back().gyro_bias = gyro_bias;
-  }
-
-  return gyro_bias;
-}
-
-Eigen::Matrix<float, 3, 2> InertialOptimizer::TangentBasis(const Vector3T& g) {
-  Vector3T a = g.normalized();
-  Vector3T tmp(0.f, 0.f, 1.f);
-  if (std::abs(a.dot(tmp)) > 0.99f) tmp << 1.f, 0.f, 0.f;
-  Vector3T b = (tmp - a * a.dot(tmp)).normalized();
-  Vector3T c = a.cross(b);
-  Eigen::Matrix<float, 3, 2> bc;
-  bc.col(0) = b;
-  bc.col(1) = c;
-  return bc;
-}
-
-// Linear alignment of visual-inertial initialization: solves a linear least-squares
-// system for per-frame velocities, gravity (3D), and accelerometer bias using the
-// IMU preintegration position/velocity residuals between consecutive keyframes.
-//
-// Adapted from VINS-Mono (LinearAlignment in initial_aligment.cpp):
-//   https://github.com/HKUST-Aerial-Robotics/VINS-Mono/blob/master/vins_estimator/src/initial/initial_aligment.cpp
-// Reference: Qin, Li, Shen, "VINS-Mono: A Robust and Versatile Monocular
-//   Visual-Inertial State Estimator", IEEE T-RO 2018 (Sec. VI / Eqs. 18-19).
-//
-// Differences vs. VINS-Mono: acc_bias is estimated jointly (9 extras vs. VINS-Mono's
-// 4-DoF g-only pass) with a prior regularization (acc_prior_info); gravity is kept
-// in 3D here and refined in tangent space later by RefineGravity().
-bool InertialOptimizer::LinearAlignment(std::vector<Pose>& poses, const Vector3T& gyro_bias, Matrix3T& Rgravity,
-                                        Vector3T& acc_bias) {
-  TRACE_EVENT ev = profiler_domain_.trace_event("LinearAlignment");
-
-  int num_poses = static_cast<int>(poses.size());
-  if (num_poses < 2) return false;
-  int num_inertials = num_poses - 1;
-
-  // Variables: [v_0, v_1, ..., v_{N-1}, g(3D), ba(3D)]  total: 3*N + 6
-  int n_state = 3 * num_poses + 6;
-  Eigen::MatrixXf A = Eigen::MatrixXf::Zero(n_state, n_state);
-  Eigen::VectorXf b = Eigen::VectorXf::Zero(n_state);
-
-  for (int i = 0; i < num_inertials; i++) {
-    const Pose& pose_i = poses[i];
-    const Pose& pose_j = poses[i + 1];
-    const auto& preint = pose_i.preintegration;
-
-    if (preint.empty()) continue;
-    float dt = preint.GetDeltaT_s();
-    if (dt < 1e-6f) continue;
-
-    const Matrix3T& R_i = pose_i.w_from_imu.linear();
-    const Vector3T p_i = pose_i.w_from_imu.translation();
-    const Vector3T p_j = pose_j.w_from_imu.translation();
-
-    const Vector3T dP = preint.GetDeltaPosition(gyro_bias, Vector3T::Zero());
-    const Vector3T dV = preint.GetDeltaVelocity(gyro_bias, Vector3T::Zero());
-
-    // Local 6x12 system over [v_i(0-2), v_j(3-5), g(6-8), ba(9-11)]
-    // Position: -dt*v_i - 0.5*dt²*g - R_i*JPa*ba = R_i*dP(bg,0) - (p_j - p_i)
-    // Velocity: -v_i + v_j - dt*g - R_i*JVa*ba   = R_i*dV(bg,0)
-    Eigen::Matrix<float, 6, 12> tmp_A = Eigen::Matrix<float, 6, 12>::Zero();
-    Eigen::Matrix<float, 6, 1> tmp_b;
-
-    tmp_A.block<3, 3>(0, 0) = -dt * Matrix3T::Identity();
-    tmp_A.block<3, 3>(0, 6) = -0.5f * dt * dt * Matrix3T::Identity();
-    tmp_A.block<3, 3>(0, 9) = -R_i * preint.JPa;
-    tmp_b.segment<3>(0) = R_i * dP - (p_j - p_i);
-
-    tmp_A.block<3, 3>(3, 0) = -Matrix3T::Identity();
-    tmp_A.block<3, 3>(3, 3) = Matrix3T::Identity();
-    tmp_A.block<3, 3>(3, 6) = -dt * Matrix3T::Identity();
-    tmp_A.block<3, 3>(3, 9) = -R_i * preint.JVa;
-    tmp_b.segment<3>(3) = R_i * dV;
-
-    Eigen::Matrix<float, 12, 12> r_A = tmp_A.transpose() * tmp_A;
-    Eigen::Matrix<float, 12, 1> r_b = tmp_A.transpose() * tmp_b;
-
-    int vi = 3 * i;
-    int vj = 3 * (i + 1);
-    int gi = 3 * num_poses;
-    int bi = 3 * num_poses + 3;
-
-    A.block<3, 3>(vi, vi) += r_A.block<3, 3>(0, 0);
-    A.block<3, 3>(vi, vj) += r_A.block<3, 3>(0, 3);
-    A.block<3, 3>(vi, gi) += r_A.block<3, 3>(0, 6);
-    A.block<3, 3>(vi, bi) += r_A.block<3, 3>(0, 9);
-
-    A.block<3, 3>(vj, vi) += r_A.block<3, 3>(3, 0);
-    A.block<3, 3>(vj, vj) += r_A.block<3, 3>(3, 3);
-    A.block<3, 3>(vj, gi) += r_A.block<3, 3>(3, 6);
-    A.block<3, 3>(vj, bi) += r_A.block<3, 3>(3, 9);
-
-    A.block<3, 3>(gi, vi) += r_A.block<3, 3>(6, 0);
-    A.block<3, 3>(gi, vj) += r_A.block<3, 3>(6, 3);
-    A.block<3, 3>(gi, gi) += r_A.block<3, 3>(6, 6);
-    A.block<3, 3>(gi, bi) += r_A.block<3, 3>(6, 9);
-
-    A.block<3, 3>(bi, vi) += r_A.block<3, 3>(9, 0);
-    A.block<3, 3>(bi, vj) += r_A.block<3, 3>(9, 3);
-    A.block<3, 3>(bi, gi) += r_A.block<3, 3>(9, 6);
-    A.block<3, 3>(bi, bi) += r_A.block<3, 3>(9, 9);
-
-    b.segment<3>(vi) += r_b.segment<3>(0);
-    b.segment<3>(vj) += r_b.segment<3>(3);
-    b.segment<3>(gi) += r_b.segment<3>(6);
-    b.segment<3>(bi) += r_b.segment<3>(9);
-  }
-  // Regularize acc_bias (prior added after scaling so it stays at physical units)
-  const int bi = 3 * num_poses + 3;
-  A.block<3, 3>(bi, bi) += acc_prior_info;
-
-  // Scale for numerical stability (matching VINS-Mono convention).
-  // Normal-equation entries carry dt^2..dt^4 factors (dt ~ 1e-2 s), clustering
-  // around 1e-4..1e-8 and eating into float32's mantissa during LDLT. Lifting
-  // both sides by 1000 shifts them into a better-conditioned range without
-  // changing the solution. Same trick as VINS-Mono's LinearAlignment.
-  A *= 1000.f;
-  b *= 1000.f;
-  Eigen::VectorXf x = A.ldlt().solve(b);
-
-  if (!x.allFinite()) {
-    TraceWarning("LinearAlignment: solver produced NaN/Inf, system is under-constrained");
-    return false;
-  }
-
-  const Vector3T g = x.segment<3>(3 * num_poses);
-
-  if (std::abs(g.norm() - GRAVITY_VALUE) > 1.0f) {
-    return false;
-  }
-
-  for (int i = 0; i < num_poses; i++) {
-    poses[i].velocity = x.segment<3>(3 * i);
-  }
-  acc_bias = x.segment<3>(3 * num_poses + 3);
-
-  Eigen::Quaternionf q = Eigen::Quaternionf::FromTwoVectors(default_gravity.normalized(), g.normalized());
-  Rgravity = q.toRotationMatrix();
-  return true;
-}
-
-void InertialOptimizer::RefineGravity(std::vector<Pose>& poses, const Vector3T& gyro_bias, Matrix3T& Rgravity,
-                                      Vector3T& acc_bias) {
-  TRACE_EVENT ev = profiler_domain_.trace_event("RefineGravity");
-
-  int num_poses = static_cast<int>(poses.size());
-  if (num_poses < 2) return;
-  int num_inertials = num_poses - 1;
-
-  Vector3T g0 = Rgravity * default_gravity;
-
-  // Variables: [v_0, ..., v_{N-1}, w(2D tangent correction), ba(3D)]  total: 3*N + 5
-  int n_state = 3 * num_poses + 5;
-
-  for (int iter = 0; iter < 4; iter++) {
-    const Eigen::Matrix<float, 3, 2> lxly = TangentBasis(g0);
-
-    Eigen::MatrixXf A = Eigen::MatrixXf::Zero(n_state, n_state);
-    Eigen::VectorXf b = Eigen::VectorXf::Zero(n_state);
-
-    for (int i = 0; i < num_inertials; i++) {
-      const Pose& pose_i = poses[i];
-      const Pose& pose_j = poses[i + 1];
-      const auto& preint = pose_i.preintegration;
-
-      if (preint.empty()) continue;
-      float dt = preint.GetDeltaT_s();
-      if (dt < 1e-6f) continue;
-
-      const Matrix3T& R_i = pose_i.w_from_imu.linear();
-      const Vector3T p_i = pose_i.w_from_imu.translation();
-      const Vector3T p_j = pose_j.w_from_imu.translation();
-
-      // Evaluate dP/dV at current acc_bias estimate for better linearization
-      const Vector3T dP = preint.GetDeltaPosition(gyro_bias, acc_bias);
-      const Vector3T dV = preint.GetDeltaVelocity(gyro_bias, acc_bias);
-
-      // Parameterize gravity correction: g = g0 + lxly*w, acc_bias perturbation: delta_ba
-      // Local 6x11 system over [v_i(0-2), v_j(3-5), w(6-7), delta_ba(8-10)]
-      // Position: -dt*v_i - 0.5*dt²*lxly*w - R_i*JPa*delta_ba = R_i*dP(bg,ba) - (p_j-p_i) + 0.5*dt²*g0
-      // Velocity: -v_i + v_j - dt*lxly*w - R_i*JVa*delta_ba   = R_i*dV(bg,ba) + dt*g0
-      Eigen::Matrix<float, 6, 11> tmp_A = Eigen::Matrix<float, 6, 11>::Zero();
-      Eigen::Matrix<float, 6, 1> tmp_b;
-
-      tmp_A.block<3, 3>(0, 0) = -dt * Matrix3T::Identity();
-      tmp_A.block<3, 2>(0, 6) = -0.5f * dt * dt * lxly;
-      tmp_A.block<3, 3>(0, 8) = -R_i * preint.JPa;
-      tmp_b.segment<3>(0) = R_i * dP - (p_j - p_i) + 0.5f * dt * dt * g0;
-
-      tmp_A.block<3, 3>(3, 0) = -Matrix3T::Identity();
-      tmp_A.block<3, 3>(3, 3) = Matrix3T::Identity();
-      tmp_A.block<3, 2>(3, 6) = -dt * lxly;
-      tmp_A.block<3, 3>(3, 8) = -R_i * preint.JVa;
-      tmp_b.segment<3>(3) = R_i * dV + dt * g0;
-
-      Eigen::Matrix<float, 11, 11> r_A = tmp_A.transpose() * tmp_A;
-      Eigen::Matrix<float, 11, 1> r_b = tmp_A.transpose() * tmp_b;
-
-      int vi = 3 * i;
-      int vj = 3 * (i + 1);
-      int wi = 3 * num_poses;
-      int bi = 3 * num_poses + 2;
-
-      A.block<3, 3>(vi, vi) += r_A.block<3, 3>(0, 0);
-      A.block<3, 3>(vi, vj) += r_A.block<3, 3>(0, 3);
-      A.block<3, 2>(vi, wi) += r_A.block<3, 2>(0, 6);
-      A.block<3, 3>(vi, bi) += r_A.block<3, 3>(0, 8);
-
-      A.block<3, 3>(vj, vi) += r_A.block<3, 3>(3, 0);
-      A.block<3, 3>(vj, vj) += r_A.block<3, 3>(3, 3);
-      A.block<3, 2>(vj, wi) += r_A.block<3, 2>(3, 6);
-      A.block<3, 3>(vj, bi) += r_A.block<3, 3>(3, 8);
-
-      A.block<2, 3>(wi, vi) += r_A.block<2, 3>(6, 0);
-      A.block<2, 3>(wi, vj) += r_A.block<2, 3>(6, 3);
-      A.block<2, 2>(wi, wi) += r_A.block<2, 2>(6, 6);
-      A.block<2, 3>(wi, bi) += r_A.block<2, 3>(6, 8);
-
-      A.block<3, 3>(bi, vi) += r_A.block<3, 3>(8, 0);
-      A.block<3, 3>(bi, vj) += r_A.block<3, 3>(8, 3);
-      A.block<3, 2>(bi, wi) += r_A.block<3, 2>(8, 6);
-      A.block<3, 3>(bi, bi) += r_A.block<3, 3>(8, 8);
-
-      b.segment<3>(vi) += r_b.segment<3>(0);
-      b.segment<3>(vj) += r_b.segment<3>(3);
-      b.segment<2>(wi) += r_b.segment<2>(6);
-      b.segment<3>(bi) += r_b.segment<3>(8);
-    }
-    // Prior on absolute acc_bias: ||acc_bias + delta_ba||² * prior
-    // H contribution: prior (added after 1000x scaling, stays at physical units)
-    // RHS contribution: -prior * acc_bias (anchors absolute bias toward zero)
-    const int bi = 3 * num_poses + 2;
-    A.block<3, 3>(bi, bi) += acc_prior_info;
-    b.segment<3>(bi) -= acc_prior_info * acc_bias;
-
-    A *= 1000.f;
-    b *= 1000.f;
-    Eigen::VectorXf x = A.ldlt().solve(b);
-
-    if (!x.allFinite()) {
-      TraceWarning("RefineGravity: solver produced NaN/Inf at iter %d, stopping refinement", iter);
-      break;
-    }
-
-    // Update gravity in tangent space, then re-normalize to GRAVITY_VALUE
-    Eigen::Vector2f dg = x.segment<2>(3 * num_poses);
-    g0 = (g0 + lxly * dg).normalized() * GRAVITY_VALUE;
-
-    // Accumulate acc_bias perturbation
-    acc_bias += x.segment<3>(3 * num_poses + 2);
-
-    for (int i = 0; i < num_poses; i++) {
-      poses[i].velocity = x.segment<3>(3 * i);
-    }
-  }
-
-  Eigen::Quaternionf q = Eigen::Quaternionf::FromTwoVectors(default_gravity.normalized(), g0.normalized());
-  Rgravity = q.toRotationMatrix();
 }
 
 bool InertialOptimizer::optimize_inertial(std::vector<Pose>& poses, const imu::ImuCalibration& calib,
@@ -593,24 +297,22 @@ bool InertialOptimizer::optimize_inertial(std::vector<Pose>& poses, const imu::I
   }
   int num_poses = static_cast<int>(poses.size());
 
-  // Each call: solve gyro bias, then jointly estimate velocities + gravity via linear system,
-  // then refine gravity in 2D tangent space (VINS-Mono LinearAlignment + RefineGravity approach).
-  Vector3T gyro_bias = SolveGyroBias(poses);
+  // CLEAN-ROOM TODO(gyro-bias-rotation): estimate the gyroscope bias from the visual and preintegrated rotations
+  // and apply it to the poses and their preintegrations.
+  Vector3T gyro_bias = Vector3T::Zero();
 
-  // Reintegrate with new gyro bias for accurate dP/dV in LinearAlignment/RefineGravity
+  // Reintegrate with the new gyro bias for accurate position and velocity deltas
   for (size_t i = 0; i + 1 < poses.size(); i++) {
     poses[i].preintegration.Reintegrate(calib);
   }
 
   Vector3T acc_bias = Vector3T::Zero();
-  bool linear_ok = LinearAlignment(poses, gyro_bias, Rgravity, acc_bias);
-  if (!linear_ok) {
-    // Fall back to average-acc gravity estimate if linear system fails
-    TraceWarning("LinearAlignment failed, falling back to average-acc gravity estimate");
-    Rgravity = SolveGravityDirection(poses, default_gravity);
-    acc_bias = Vector3T::Zero();
-  }
-  RefineGravity(poses, gyro_bias, Rgravity, acc_bias);
+  // CLEAN-ROOM TODO(linear-init): solve velocities, gravity and accelerometer bias from a linear system; when that
+  // fails, fall back to the average-accelerometer gravity estimate below.
+  TraceDebug("Linear IMU initialization is not implemented, falling back to average-acc gravity estimate");
+  Rgravity = SolveGravityDirection(poses, default_gravity);
+  // CLEAN-ROOM TODO(gravity-refine): refine the gravity direction with its magnitude fixed, the velocities and the
+  // accelerometer bias.
 
   Eigen::MatrixXf hessian;
   // 3 - for each velocity in each pose, 2 - for gravity, 3 - for gyro bias, 3 - for acc bias
@@ -710,7 +412,7 @@ bool InertialOptimizer::optimize_inertial(std::vector<Pose>& poses, const imu::I
   } while (num_iterations < max_iterations);
 
   // Always commit the best available biases: LM result if it improved, otherwise
-  // the LinearAlignment/RefineGravity estimates which are already valid.
+  // the linear initialization and gravity refinement estimates, which are already valid.
   if (current_cost >= initial_cost) {
     TraceDebug("LM did not improve cost (%.4f >= %.4f), keeping linear/refine estimate", current_cost, initial_cost);
   }
@@ -749,10 +451,11 @@ bool InertialOptimizer::OptimizeInertialAdaptive(
 
   Vector3T gyro_bias;
   if (poses.size() >= kMinPosesForLinear && avg_translation >= kMinTranslation) {
-    // Sufficient visual motion → Linear method (VINS-Mono style, more accurate)
+    // Sufficient visual motion → Linear method (more accurate)
     TraceMessage("IMU init: Linear method (poses=%zu, avg_trans=%.4f)\n", poses.size(), avg_translation);
-    std::vector<Pose> poses_copy = poses;
-    gyro_bias = SolveGyroBias(poses_copy);
+    // CLEAN-ROOM TODO(gyro-bias-rotation): estimate the gyroscope bias from the visual and preintegrated
+    // rotations; the code below applies it to the poses.
+    gyro_bias = Vector3T::Zero();
   } else {
     // Few KFs / static / pure rotation → NEC method (bearing vectors only)
     TraceMessage("IMU init: NEC method (poses=%zu, avg_trans=%.4f)\n", poses.size(), avg_translation);
@@ -772,13 +475,14 @@ bool InertialOptimizer::OptimizeInertialAdaptive(
     poses[i].preintegration.Reintegrate(calib);
   }
 
-  // LinearAlignment -> RefineGravity -> LM optimization
+  // Linear initialization -> gravity refinement -> LM optimization
   Vector3T acc_bias = Vector3T::Zero();
-  if (!LinearAlignment(poses, gyro_bias, Rgravity, acc_bias)) {
-    TraceDebug("LinearAlignment failed, falling back to average-acc gravity estimate");
-    Rgravity = SolveGravityDirection(poses, default_gravity);
-  }
-  RefineGravity(poses, gyro_bias, Rgravity, acc_bias);
+  // CLEAN-ROOM TODO(linear-init): solve velocities, gravity and accelerometer bias from a linear system; when that
+  // fails, fall back to the average-accelerometer gravity estimate below.
+  TraceDebug("Linear IMU initialization is not implemented, falling back to average-acc gravity estimate");
+  Rgravity = SolveGravityDirection(poses, default_gravity);
+  // CLEAN-ROOM TODO(gravity-refine): refine the gravity direction with its magnitude fixed, the velocities and the
+  // accelerometer bias.
 
   Eigen::MatrixXf hessian;
   hessian.setZero(3 * num_poses + 8, 3 * num_poses + 8);
