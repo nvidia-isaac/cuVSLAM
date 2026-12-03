@@ -26,8 +26,7 @@
 namespace cuvslam::sba_imu {
 
 // Solve gyro bias using the NEC (Normalized Epipolar Constraint) method.
-// Internally: matches features by TrackId -> builds bearing vectors -> computes summation matrices ->
-// Gauss-Newton optimization (no external solver dependency).
+// Returns zero when the keyframes do not constrain the bias.
 // poses: consecutive keyframe poses with preintegration data
 // observations_per_kf: per-keyframe observation lists (bearing vectors from SOF tracker)
 // Rbc: rotation from camera to IMU/body frame (3x3, double)
