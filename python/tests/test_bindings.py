@@ -679,5 +679,52 @@ class TestBindings(unittest.TestCase):
         self.assertEqual(len(values), len(set(values)))
 
 
+class TestLandmarkBounds(unittest.TestCase):
+    def _rig(self):
+        import data_gen
+        return vslam.Rig(data_gen.generate_stereo_camera(640, 480, 0.05))
+
+    def test_bounding_box_constructor(self):
+        box = vslam.Odometry.BoundingBox(min=[-1, -2, 0], max=[1, 2, 3])
+        self.assertEqual(list(box.min), [-1, -2, 0])
+        self.assertEqual(list(box.max), [1, 2, 3])
+        self.assertIn('BoundingBox(min=', repr(box))
+        with self.assertRaises(TypeError):
+            vslam.Odometry.BoundingBox(min=[0, 0], max=[1, 1, 1])
+
+    def test_config_default_is_unbounded(self):
+        self.assertEqual(vslam.Odometry.Config().landmark_bounds, [])
+
+    def test_config_keyword_and_assignment(self):
+        box = vslam.Odometry.BoundingBox(min=[-1, -1, 0], max=[1, 1, 2])
+        cfg = vslam.Odometry.Config(landmark_bounds=[box])
+        self.assertEqual(len(cfg.landmark_bounds), 1)
+        self.assertEqual(list(cfg.landmark_bounds[0].max), [1, 1, 2])
+        cfg.landmark_bounds = [box, vslam.Odometry.BoundingBox(min=[5, 5, 5], max=[6, 6, 6])]
+        self.assertEqual(len(cfg.landmark_bounds), 2)
+        cfg.landmark_bounds = []
+        self.assertEqual(cfg.landmark_bounds, [])
+
+    def test_odometry_accepts_valid_bounds(self):
+        box = vslam.Odometry.BoundingBox(min=[-1, -1, 0], max=[1, 1, 2])
+        cfg = vslam.Odometry.Config(rectified_stereo_camera=True, landmark_bounds=[box])
+        vslam.Odometry(self._rig(), cfg)
+
+    def test_odometry_rejects_invalid_bounds(self):
+        bad_boxes = {
+            'min > max': vslam.Odometry.BoundingBox(min=[0, 0, 2], max=[1, 1, 1]),
+            'non-finite': vslam.Odometry.BoundingBox(min=[0, 0, 0], max=[1, float('inf'), 1]),
+        }
+        for name, box in bad_boxes.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                vslam.Odometry(self._rig(), vslam.Odometry.Config(landmark_bounds=[box]))
+
+    def test_odometry_rejects_bounds_in_mono_mode(self):
+        box = vslam.Odometry.BoundingBox(min=[-1, -1, 0], max=[1, 1, 2])
+        cfg = vslam.Odometry.Config(odometry_mode=vslam.Odometry.OdometryMode.Mono, landmark_bounds=[box])
+        with self.assertRaisesRegex(ValueError, 'landmark_bounds'):
+            vslam.Odometry(vslam.Rig(self._rig().cameras[:1]), cfg)
+
+
 if __name__ == "__main__":
     unittest.main()

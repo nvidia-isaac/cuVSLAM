@@ -113,7 +113,7 @@ bool SolverSfMMulti::solveNextFrame(int64_t time_ns, const sof::FrameState& fram
   prev_static_info_exp_ = static_info_exp;
 
   if (frameState == sof::FrameState::Key) {
-    auto tr_landmarks = triangulator.triangulate(world_from_rig, obs_vector_);
+    auto tr_landmarks = triangulator.triangulate(world_from_rig, obs_vector_, solver_settings.landmark_bounds);
 
     // log landmarks in yellow color
     RERUN(logLandmarks, tr_landmarks, rig_.camera_from_rig[0] * rig_from_w, *rig_.intrinsics[0],

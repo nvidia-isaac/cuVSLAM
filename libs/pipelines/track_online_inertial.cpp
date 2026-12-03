@@ -705,7 +705,7 @@ bool SolverSfMInertial::solveNextFrame(int64_t time_ns, const sof::FrameState& f
   // propagation jump from a bad keyframe state. Keep the initial no-PnP bootstrap
   // path intact; it is needed before the map has enough landmarks for PnP.
   if (frameState == sof::FrameState::Key && !integrated) {
-    auto tr_landmarks = triangulator.triangulate(world_from_rig, obs_vector_);
+    auto tr_landmarks = triangulator.triangulate(world_from_rig, obs_vector_, solver_settings.landmark_bounds);
 
     State state = {rig_from_w, !lost ? prev_pose.velocity : last_valid_pose.velocity,
                    !lost ? prev_pose.acc_bias : last_valid_pose.acc_bias,

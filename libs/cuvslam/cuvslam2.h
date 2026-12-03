@@ -474,6 +474,16 @@ public:
   };
 
   /**
+   * @brief Axis-aligned box in the odometry world frame (the rig frame at the first tracked frame), in meters.
+   *
+   * Both corners are inclusive; every component of `min` must be <= the same component of `max`.
+   */
+  struct BoundingBox {
+    Vector3f min;  ///< minimum corner (x, y, z)
+    Vector3f max;  ///< maximum corner (x, y, z)
+  };
+
+  /**
    * @brief Configuration parameters of the VIO tracker
    */
   struct Config {
@@ -537,6 +547,13 @@ public:
     /// 0.4 px for KITTI at 1000 m) is well inside LK's basin. Infinity is therefore unnecessary,
     /// and non-finite values are rejected.
     float max_depth = -1.f;
+    /// Scene bounds for new landmarks. A landmark is dropped right after stereo triangulation when its world position
+    /// is outside every box; the track stays untriangulated and is tried again on the next keyframe, so a point that
+    /// later triangulates inside a box is still used. Landmarks already in the map are not re-checked when bundle
+    /// adjustment moves them. Boxes are in the odometry world frame, which restarts after a tracking loss.
+    /// Used in Multicamera, Inertial and RGBD modes; must be empty in Mono and Multisensor modes.
+    /// Default: empty (no bounds).
+    std::vector<BoundingBox> landmark_bounds;
   };
 
   // TODO(vikuznetsov): remove when https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88165 is fixed

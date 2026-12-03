@@ -29,6 +29,7 @@
 #include "profiler/profiler.h"
 #include "profiler/profiler_enable.h"
 
+#include "pipelines/landmark_bounds.h"
 #include "pipelines/track.h"
 
 namespace cuvslam::pipelines {
@@ -39,8 +40,11 @@ public:
 
   void reset();
 
+  // Landmarks whose triangulated world position falls outside `bounds` are dropped right after triangulation.
+  // A dropped track stays untriangulated, so it is tried again on the next keyframe.
   std::vector<Landmark> triangulate(const Isometry3T& world_from_rig,
-                                    const std::vector<camera::Observation>& observations);
+                                    const std::vector<camera::Observation>& observations,
+                                    const LandmarkBounds& bounds = {});
 
 private:
   camera::Rig rig_;

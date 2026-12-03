@@ -116,7 +116,7 @@ bool SolverSfMRGBD::solveNextFrame(int64_t time_ns, const sof::FrameState& frame
   world_from_rig = prev_rig_from_world_.inverse();
 
   if (frameState == sof::FrameState::Key) {
-    auto tr_landmarks = triangulator.triangulate(world_from_rig, obs_vector_);
+    auto tr_landmarks = triangulator.triangulate(world_from_rig, obs_vector_, solver_settings.landmark_bounds);
 
     if (inputs.depth_info) {
       std::vector<cuvslam::pipelines::Landmark> mono_landmarks;

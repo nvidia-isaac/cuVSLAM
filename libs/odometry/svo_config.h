@@ -24,6 +24,7 @@
 
 #include "common/imu_calibration.h"
 #include "pipelines/inertial_pnp.h"
+#include "pipelines/landmark_bounds.h"
 #include "pipelines/tracker_state_machine.h"
 #include "pnp/multicam_pnp.h"
 #include "sba/sba_config.h"
@@ -58,6 +59,7 @@ struct TrackPerFrameSettings {
 #ifdef USE_CUDA
   pnp::ICPSettings icp;
 #endif
+  pipelines::LandmarkBounds landmark_bounds;
 };
 
 // Configuration of the available sensor set for MultisensorOdometry.

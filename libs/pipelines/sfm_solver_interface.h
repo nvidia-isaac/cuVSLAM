@@ -24,6 +24,7 @@
 #include "common/vector_2t.h"
 #include "common/vector_3t.h"
 #include "pipelines/inertial_pnp.h"
+#include "pipelines/landmark_bounds.h"
 #include "pipelines/tracker_state_machine.h"
 #include "pnp/multicam_pnp.h"
 #include "sba/sba_config.h"
@@ -48,6 +49,8 @@ struct SolverPerFrameSettings {
 #ifdef USE_CUDA
   pnp::ICPSettings icp;
 #endif
+  // Newly triangulated landmarks outside these world-frame boxes are dropped (empty = keep all).
+  LandmarkBounds landmark_bounds;
 };
 
 class ISFMSolver {

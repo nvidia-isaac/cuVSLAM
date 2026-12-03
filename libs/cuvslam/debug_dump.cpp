@@ -183,6 +183,18 @@ void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, c
     dst_cfg["odometry_mode"] = ToUnderlying(cfg.odometry_mode);
     dst_cfg["min_depth"] = cfg.min_depth;
     dst_cfg["max_depth"] = cfg.max_depth;
+    if (!cfg.landmark_bounds.empty()) {
+      Json::Value boxes(Json::arrayValue);
+      for (const auto& box : cfg.landmark_bounds) {
+        Json::Value dst_box;
+        for (int axis = 0; axis < 3; ++axis) {
+          dst_box["min"].append(box.min[axis]);
+          dst_box["max"].append(box.max[axis]);
+        }
+        boxes.append(dst_box);
+      }
+      dst_cfg["landmark_bounds"] = boxes;
+    }
     dst_cfg["rgbd_settings"]["depth_scale_factor"] = cfg.rgbd_settings.depth_scale_factor;
     dst_cfg["rgbd_settings"]["depth_camera_id"] = cfg.rgbd_settings.depth_camera_id;
     dst_cfg["rgbd_settings"]["enable_depth_stereo_tracking"] = cfg.rgbd_settings.enable_depth_stereo_tracking;

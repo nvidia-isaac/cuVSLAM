@@ -28,7 +28,8 @@ using obs_ref = std::reference_wrapper<const camera::Observation>;
 MulticamTriangulator::MulticamTriangulator(const camera::Rig& rig) : rig_(rig) {}
 
 std::vector<Landmark> MulticamTriangulator::triangulate(const Isometry3T& world_from_rig,
-                                                        const std::vector<camera::Observation>& observations) {
+                                                        const std::vector<camera::Observation>& observations,
+                                                        const LandmarkBounds& bounds) {
   TRACE_EVENT ev = profiler_domain_.trace_event("triangulate");
 
   std::vector<Landmark> out;
@@ -69,7 +70,11 @@ std::vector<Landmark> MulticamTriangulator::triangulate(const Isometry3T& world_
       // measures how orthogonal the rays are (sine of the angle between them)
       float pm;
       if (epipolar::OptimalTriangulation(cam1_from_cam2, o1.xy, o2.xy, xyz, pm, ts)) {
-        out.push_back({track_id, world_from_cam1 * xyz});
+        const Vector3T xyz_world = world_from_cam1 * xyz;
+        if (!IsInsideLandmarkBounds(bounds, xyz_world)) {
+          continue;  // outside the scene bounds: drop, retry on a later keyframe
+        }
+        out.push_back({track_id, xyz_world});
         triangulated_tracks_.insert(track_id);
       }
     }

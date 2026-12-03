@@ -104,9 +104,9 @@ bool MultiVisualOdometryBase::track(const Sources& curr_sources, [[maybe_unused]
                                                {per_frame_setting.sba, per_frame_setting.sm, per_frame_setting.vo_pnp,
                                                 per_frame_setting.inertial_stereo_pnp, per_frame_setting.imu_pnp,
 #ifdef USE_CUDA
-                                                per_frame_setting.icp
+                                                per_frame_setting.icp,
 #endif
-                                               },
+                                                per_frame_setting.landmark_bounds},
                                                tracks2d, tracks3d);
 
   if (stat) {

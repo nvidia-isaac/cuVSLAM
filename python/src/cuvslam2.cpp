@@ -693,11 +693,21 @@ NB_MODULE(_cuvslam, m) {
             .format(settings.depth_scale_factor, settings.depth_camera_id, settings.enable_depth_stereo_tracking);
       });
 
+  nb::class_<Odometry::BoundingBox>(odom_cls, "BoundingBox",
+                                    "Axis-aligned box in the odometry world frame (the rig frame at the first tracked "
+                                    "frame), in meters. Both corners are inclusive.")
+      .def(nb::init<Vector3f, Vector3f>(), nb::arg("min"), nb::arg("max"))
+      .def_rw("min", &Odometry::BoundingBox::min, "Minimum corner (x, y, z)")
+      .def_rw("max", &Odometry::BoundingBox::max, "Maximum corner (x, y, z)")
+      .def("__repr__", [](const Odometry::BoundingBox& box) {
+        return nb::str("cuvslam.Odometry.BoundingBox(min={}, max={})").format(box.min, box.max);
+      });
+
   nb::class_<Odometry::Config>(odom_cls, "Config", "Odometry configuration parameters")
       // WARNING: the order of init arguments in this definition must coincide with the order in the structure
       .def(nb::init<Odometry::MulticameraMode, Odometry::OdometryMode, bool, bool, bool, bool, bool, bool, bool, bool,
                     float, std::string, bool, const Odometry::RGBDSettings&, const Odometry::MultisensorSettings&,
-                    float, float>(),
+                    float, float, std::vector<Odometry::BoundingBox>>(),
            nb::kw_only(), nb::arg("multicam_mode") = Odometry::Config{}.multicam_mode,
            nb::arg("odometry_mode") = Odometry::Config{}.odometry_mode, nb::arg("use_gpu") = Odometry::Config{}.use_gpu,
            nb::arg("async_sba") = Odometry::Config{}.async_sba,
@@ -712,7 +722,8 @@ NB_MODULE(_cuvslam, m) {
            nb::arg("debug_imu_mode") = Odometry::Config{}.debug_imu_mode,
            nb::arg("rgbd_settings") = Odometry::Config{}.rgbd_settings,
            nb::arg("multisensor_settings") = Odometry::Config{}.multisensor_settings,
-           nb::arg("min_depth") = Odometry::Config{}.min_depth, nb::arg("max_depth") = Odometry::Config{}.max_depth)
+           nb::arg("min_depth") = Odometry::Config{}.min_depth, nb::arg("max_depth") = Odometry::Config{}.max_depth,
+           nb::arg("landmark_bounds") = Odometry::Config{}.landmark_bounds)
       .def_rw("multicam_mode", &Odometry::Config::multicam_mode, "See :class:`Odometry.MulticameraMode`")
       .def_rw("odometry_mode", &Odometry::Config::odometry_mode, "See :class:`Odometry.OdometryMode`")
       .def_rw("use_gpu", &Odometry::Config::use_gpu, "Enable to use GPU acceleration")
@@ -742,7 +753,12 @@ NB_MODULE(_cuvslam, m) {
               "RGBD, Multisensor); ignored in Mono. Any negative value (e.g. -1) auto-detects from baseline.")
       .def_rw("max_depth", &Odometry::Config::max_depth,
               "Maximum scene depth (meters) sampled along the epipolar curve for L2R tracking. "
-              "Used in the same modes as min_depth. Any negative value (e.g. -1) auto-detects from baseline.");
+              "Used in the same modes as min_depth. Any negative value (e.g. -1) auto-detects from baseline.")
+      .def_rw("landmark_bounds", &Odometry::Config::landmark_bounds,
+              "List of :class:`Odometry.BoundingBox` in the odometry world frame. A new landmark is dropped right "
+              "after stereo triangulation when it is outside every box (the track is retried on the next keyframe). "
+              "Empty (default) keeps all landmarks. Used in Multicamera, Inertial and RGBD modes. Assign a whole "
+              "list: the attribute returns a copy, so appending to it does not change the config.");
 
   // Odometry::State binding
   nb::class_<Odometry::State>(odom_cls, "State",

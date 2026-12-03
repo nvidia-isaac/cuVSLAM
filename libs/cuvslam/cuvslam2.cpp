@@ -307,6 +307,30 @@ void CheckRectifiedStereoCamera(const cuvslam::Rig& rig) {
   }
 }
 
+// Validates Odometry::Config::landmark_bounds and converts it to the pipelines' world-frame boxes.
+pipelines::LandmarkBounds ConvertLandmarkBounds(const Odometry::Config& cfg) {
+  const auto& boxes = cfg.landmark_bounds;
+  if (boxes.empty()) {
+    return {};
+  }
+  THROW_INVALID_ARG_IF(
+      cfg.odometry_mode == Odometry::OdometryMode::Mono || cfg.odometry_mode == Odometry::OdometryMode::Multisensor,
+      "landmark_bounds are supported in Multicamera, Inertial and RGBD odometry modes only");
+  pipelines::LandmarkBounds bounds;
+  bounds.reserve(boxes.size());
+  for (size_t i = 0; i < boxes.size(); ++i) {
+    const auto& box = boxes[i];
+    for (int axis = 0; axis < 3; ++axis) {
+      THROW_INVALID_ARG_IF(!std::isfinite(box.min[axis]) || !std::isfinite(box.max[axis]),
+                           "landmark_bounds[" + std::to_string(i) + "] has a non-finite corner");
+      THROW_INVALID_ARG_IF(box.min[axis] > box.max[axis],
+                           "landmark_bounds[" + std::to_string(i) + "] has min > max on axis " + std::to_string(axis));
+    }
+    bounds.push_back({Vector3T(box.min[0], box.min[1], box.min[2]), Vector3T(box.max[0], box.max[1], box.max[2])});
+  }
+  return bounds;
+}
+
 void CheckImuCalibration(const ImuCalibration& imu_calibration) {
   Eigen::Quaternionf quat{imu_calibration.rig_from_imu.rotation.data()};
   // The user-supplied quaternion may be only near-unit (numerical drift in
@@ -612,6 +636,7 @@ public:
   RGBDSettings rgbd_settings;
   MultisensorSettings multisensor_settings;
   Odometry::OdometryMode odometry_mode;
+  pipelines::LandmarkBounds landmark_bounds;  // copied into every frame's solver settings
   // stats
   bool enable_final_landmarks_export{false};
   std::unordered_map<uint64_t, Vector3f> final_landmarks;
@@ -658,6 +683,7 @@ Odometry::Odometry(const Rig& rig, const Config& cfg) {
   std::string message;
   TracePrintIf(cfg.use_gpu && !CheckCudaCompatibility(message), "[WARNING] %s\n", message.c_str());
   CheckCameras(rig);
+  pipelines::LandmarkBounds landmark_bounds = ConvertLandmarkBounds(cfg);
 
   THROW_INVALID_ARG_IF(cfg.odometry_mode == OdometryMode::Inertial && rig.imus.empty(),
                        "IMU fusion is enabled, but IMU calibration is not provided");
@@ -807,6 +833,7 @@ Odometry::Odometry(const Rig& rig, const Config& cfg) {
   tracker->debug_dump_directory = cfg.debug_dump_directory;
   tracker->max_frame_delta_ns = static_cast<int64_t>(cfg.max_frame_delta_s * 1e9);
   tracker->odometry_mode = cfg.odometry_mode;
+  tracker->landmark_bounds = std::move(landmark_bounds);
   RERUN(pipelines::logCameraPinhole, *tracker->rig.intrinsics[0], pipelines::kCamera0ImageEntity);
 #ifdef USE_RERUN
   if (Camera0ProvidesDepth(cfg.odometry_mode, cfg.rgbd_settings, cfg.multisensor_settings)) {
@@ -863,6 +890,7 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
       BuildTrackFrameSettings(internals ? *internals : cuvslam::internal::Internals{});
   per_frame_setting.sba = impl->svo_settings.sba_settings;
   per_frame_setting.sm = impl->svo_settings.sm_settings;
+  per_frame_setting.landmark_bounds = impl->landmark_bounds;
 
   CheckImages(images, impl->use_gpu, impl->frame_sync_threshold_ns, impl->cameras_models);
   CheckMasks(masks, impl->use_gpu, impl->cameras_models);
