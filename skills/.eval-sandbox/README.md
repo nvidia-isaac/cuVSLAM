@@ -89,7 +89,7 @@ other skills; select them in the relevant case's `files` list before relying on 
 
    Preserve the approved base image's entrypoint, user, authentication and security configuration. The recipe
    installs the runtime at `/opt/cuvslam-runtime`, the product snapshot at `/opt/cuVSLAM`, and records package
-   versions in `/opt/eval/runtime-packages.txt`. Retain the wheel hash and product revision with the image digest.
+   versions in `/opt/cuvslam-runtime/runtime-packages.txt`. Retain the wheel hash and product revision with the image digest.
 3. An authorized NVSkills maintainer pushes the images and clones the approved GPU template for each agent,
    setting the image digest and shared cuVSLAM name. Keep the existing GPU allocation (one `nvidia.com/gpu`),
    runtime class, namespace, device/network controls, and agent-specific harness setup. Export the actual CRD
@@ -104,7 +104,25 @@ other skills; select them in the relevant case's `files` list before relying on 
    `evals/config.yml` should select these same two names. Do not deploy a new pair for each skill or dataset.
 
 Central NVSkills CI does not build custom Dockerfiles; this recipe is deliberately outside `evals/environment/`.
-Registration, registry push, and GPU execution have not been verified from this workspace.
+Registration and registry push have not been verified from this workspace. Local Docker GPU qualification
+has passed as described below; it does not establish Astra template deployment or agent evaluation results.
+
+## Local Docker qualification
+
+The shared recipe was built and exercised locally on December 3, 2026, using an existing Ubuntu 24.04 / Python
+3.12 GPU base image, a released `cuvslam-17.0.0+cu13` wheel, and its matching product checkout. The container ran
+as UID 1000 on one 24 GiB MIG slice of an RTX PRO 6000 Blackwell Server Edition GPU. No daemon configuration
+changes were needed; the temporary container selected its GPU with Docker's `--gpus device=<MIG-UUID>` option.
+
+The test replayed 200 real EuRoC V1_02_medium stereo pairs in multicamera mode: 200 poses, zero tracking losses,
+and 100% coverage. Separate TUM validation passed, all 404 input image/CSV/calibration hashes stayed unchanged,
+and representative valid/duplicate-time/quaternion/static validation checks returned their expected exit codes.
+This establishes the image/replay path for that tested runtime, not EuRoC accuracy or compatibility with every
+product release. The image build also exposed non-root permissions issues: the recipe now builds the Python
+tools from a writable temporary copy and stores the package manifest inside the runtime environment.
+
+This was deterministic workload qualification, not a SkillEvaluator agent comparison. No evaluator/model API
+credentials were configured, so baseline/with-skill agent behavior and graded Tier 3 results remain untested.
 
 ## Qualify and run
 
