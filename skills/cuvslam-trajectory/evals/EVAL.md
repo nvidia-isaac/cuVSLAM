@@ -62,3 +62,23 @@ Extended evaluation requires a compatible CUDA runtime and PyCuVSLAM environment
 Record dataset/product revisions, GPU/runtime, harness and model versions, transcripts, exit codes, and artifacts.
 Report baseline and with-skill results separately for smoke and extended runs. Never substitute synthetic or
 ground-truth poses for replay output.
+
+## GPU EuRoC replay suite
+
+NVSkills CI supports GPU-backed Astra/Kubernetes sandboxes through operator-provisioned SandboxTemplates.
+The [cuML configuration](https://github.com/NVIDIA/cuml/blob/main/skills/cuml/evals/config.yml) shows per-agent
+GPU templates and serialized trials. Its [environment guide](https://github.com/NVIDIA/cuml/blob/main/docs/source/developer_guide/agent_skill.md#evaluation-environment)
+explains that custom Dockerfile builds are not supported in central CI and the image/template must be rebuilt
+with the maintainers. This establishes platform GPU support, not cuVSLAM-specific provisioning or quota.
+
+An additional real replay case lives in `.reference/euroc-gpu.json`. It is deliberately outside automatic dataset
+selection until cuVSLAM GPU templates are registered. The staging tool materializes a separate skill snapshot with
+the smoke cases plus this case, real EuRoC stereo images/calibration, and a GPU configuration. No synthetic images
+or ground-truth poses are used. The case requires foreground multicamera replay, at least 90% coverage relative
+to the immutable manifest frame count, separate TUM validation, and saved trajectory/replay-log/validation artifacts.
+The standalone GPU case is a qualification case, not an accuracy benchmark or sufficient evaluation by itself.
+
+For the build, registration, readiness checks, and staging commands, read
+[GPU sandbox setup](.reference/GPU-SETUP.md). The shared reference Dockerfile in `skills/.eval-sandbox/` is inactive and cannot allocate a GPU or
+register templates by itself. Missing GPU/runtime/template access must remain an infrastructure failure; never
+replace the replay with inspection or silently count a skipped GPU case as success.

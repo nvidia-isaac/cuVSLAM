@@ -1,18 +1,17 @@
 ---
 name: cuvslam-troubleshoot
 description: >-
-  Diagnose an existing NVIDIA cuVSLAM, PyCuVSLAM, or Isaac ROS visual_slam failure:
-  pose drift, lost tracking, calibration or synchronization errors, IMU fusion,
-  loop closure, build errors, and runtime integration. Use when behavior is failing
-  or inaccurate. Use cuvslam-onboard for first-time setup and cuvslam-trajectory
-  for exporting or validating a recorded dataset's pose file.
+  Diagnose existing cuVSLAM build, tracking, calibration, sync, and IMU failures. Do not use for first-time setup or trajectory export.
 license: NVIDIA Community License
 allowed-tools: Read Glob Grep Bash Edit Write WebFetch
 metadata:
   author: Zheng Wang <zhengwang@nvidia.com>
+  tags: [cuvslam, robotics, diagnostics]
 ---
 
 # cuVSLAM Troubleshooting
+
+## Purpose
 
 Diagnose and fix issues with NVIDIA cuVSLAM — visual odometry and SLAM.
 
@@ -28,7 +27,28 @@ belong to the cuVSLAM checkout. If it is unavailable, use the
 on `main`, checking version-specific advice against the installed product version,
 and request a checkout only when the diagnosis needs source or built tools.
 
-## Quick Triage
+## Inputs
+
+Use the reported symptom, product/ROS version, hardware/runtime, exact error, configuration, and available recording.
+Reuse supplied facts. For advice-only questions, give the diagnosis/checklist without installing or replaying data.
+
+## Available Scripts
+
+| Script | Purpose | Arguments |
+| --- | --- | --- |
+| `scripts/inspect_rosbag.py` | Read bag topics/calibration/TF | bag directory; `--vio` |
+| `scripts/patch_debug_dump_edex.py` | Write a patched copy of a debug dump | dump directory; optional output directory |
+| `scripts/vo_pose_diff_recorder.py` | Record translation differences as CSV | `--output` (optional; unique temporary file by default) |
+| `scripts/stereo_image_throttle.py` | Relay stereo images at a capped rate | ROS parameters: positive finite `target_hz`, input/output topics |
+| `scripts/isaac_ros_visual_slam_realsense_bag.launch.py` | Reference RealSense bag replay | `bag_path`, `rate`, `tracking_mode`, debug/output options |
+| `scripts/isaac_ros_visual_slam_realsense_bag_vio_throttled.launch.py` | Reference VIO replay with throttling | `bag_path`, `rate`, positive finite `target_hz`, `pose_diff_file` |
+
+ROS helpers require a matching sourced ROS 2/Isaac ROS environment. Launch files are loaded with `ros2 launch`,
+not executed as standalone Python programs. Consult the relevant `commands/` reference before running a helper.
+
+## Instructions
+
+### Quick Triage
 
 Classify the issue into one of these categories, then follow the relevant section:
 
@@ -230,8 +250,7 @@ Read `<cuvslam-repo>/TROUBLESHOOTING.md` for the full 14-step diagnostic flow. T
 
 Follow the `#### Dataset path into the diagnostic workflow` section above for the correct path:
 
-- **Rosbag**: First run at slow rate (0.05) in `isaac_ros_visual_slam` to confirm the issue appears. If jumps are gone at slow rate, the root cause is a real-time performance problem — investigate CPU/GPU load and stop here. If jumps persist, capture a debug dump, patch the EDEX, and continue with the tracker below.
-- **EDEX**: Run the tracker directly.
+Use the rosbag or EDEX route above; keep its slow-playback comparison and debug-dump evidence.
 
 Once you have a runnable EDEX, run the tracker in the **same mode the user was using** (match their `tracking_mode`, SLAM on/off, etc.):
 
@@ -257,11 +276,17 @@ Do not proceed to Steps 3–14 until the issue is confirmed reproducible here.
 
 **Step 8: Fine-tune** — Resolution/FPS, brightness/contrast, denoising, motion model, masking. After tuning, validate with shuttle mode (tracker forward then backward over the same sequence — consistent trajectory = good odometry; large discrepancy = remaining drift or calibration error). See `### Shuttle-mode validation` below.
 
-**Step 9: IMU** — Only add IMU for robustness (not accuracy). If the user is running VIO and the issue may be IMU-related, re-run the tracker in VO-only mode (`-mode multicamera`) with the same EDEX and compare: if VO-only is significantly better, the IMU is the root cause. Then use `debug_imu_mode` to validate IMU alignment, and verify the IMU-to-camera extrinsic transform, noise density values, and gravity direction for your mounting orientation.
+**Step 9: IMU isolation** — Keep the same images, calibration, and SLAM settings, then:
+
+1. Replay in VO-only mode (`-mode multicamera`) and retain both VO and VIO trajectories and jump statistics.
+2. If VO improves, verify IMU-to-camera extrinsics, transform direction, axes, and gravity alignment.
+3. Check camera/IMU timestamp alignment, units, sample rate, gaps, and dropped samples.
+4. Verify sensor-specific noise density and random-walk values; do not copy another sensor's calibration.
+5. Use `debug_imu_mode` to inspect alignment. Change one setting at a time and repeat the VO/VIO comparison.
 
   **Frame rate and VIO (sub-topic of Step 9)** — As part of diagnosis, try throttling the image publish rate and observe whether tracking improves or degrades. Use `scripts/stereo_image_throttle.py` (a ROS 2 relay node) with the SLAM node remapped to the `*_throttled` topics. Set `image_jitter_threshold_ms` to at least `ceil(3000 / target_hz)` to absorb timer scheduling jitter (e.g. 50 ms for 60 Hz, 100 ms for 30 Hz). See `commands/stereo-image-throttle.md` for the full deployment guide and launch-file snippet.
 
-  Frame rate interacts with VIO differently than VO: at 30 Hz the IMU integrates over 33 ms (vs 11 ms at 90 Hz), accumulating √3 more drift per step and receiving ~6–7 IMU messages per image interval instead of ~2–3. This means throttling can make VIO worse even if it improves VO. Measured on a D435i dataset: reducing 90→30 Hz in VIO mode turned 368 jumps (max 4.1 m) into 995 jumps (max 16.5 m), while VO at 30 Hz had only 1 jump (73 mm). If throttling degrades VIO specifically, switch to VO mode (`tracking_mode: 0`) instead of trying to find a safe throttle rate.
+  For the measured VO/VIO rate comparison and interpretation, read `commands/stereo-image-throttle.md#vio-and-frame-rate-interaction`.
 
 **Step 10: Multi-camera** — Validate each stereo pair independently first.
 
@@ -320,3 +345,25 @@ See `references/isaac-ros-visual-slam-usage.md` for the full guide: installation
 - **result_visualizer** — visualize EDEX output trajectories (`tools/edex/result_visualizer/`)
 - **undistort** — remove lens distortion from images (`tools/undistort/`)
 - **cuvslam_api_launcher** — test utility for tracking + map save/load (`tools/cuvslam_api_launcher/`)
+
+## Output Format
+
+Report the symptom, evidence and reproduction conditions, likely cause, and next discriminating check. For replay
+comparisons retain configuration, VO/VIO trajectories, and jump/loss statistics; mark untested hypotheses explicitly.
+
+## Examples
+
+- Stereo drifts while mono works: use Steps 5–7 to isolate stereo extrinsics and synchronization.
+- VIO is worse than VO: use the ordered IMU isolation checklist in Step 9 and retain the comparison evidence.
+
+## Troubleshooting
+
+For bag conversion/type errors, see `commands/bag2edex.md#troubleshooting`; for EDEX calibration errors, see
+`references/edex-calibration-pitfalls.md`. Debug capture is opt-in; choose an output directory writable by the
+container and inspect results before passing them to the tracker.
+
+## Limitations
+
+Check `references/cuvslam-limitations.md` before tuning for an unsupported scene or sensor configuration.
+Reference launch files target Isaac ROS 4.3 and require adaptation to the actual rig. Use `cuvslam-onboard` for
+first-time setup and `cuvslam-trajectory` for recorded-data pose export, if those skills are available.

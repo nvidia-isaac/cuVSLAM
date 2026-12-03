@@ -28,6 +28,15 @@
 #
 # --vio  Also check for IMU topic (required when tracking_mode=1)
 
+"""Inspect bag topics, calibration, static TF, and recording completeness.
+
+Usage: python3 inspect_rosbag.py BAG_DIRECTORY [--vio]
+Arguments: bag directory containing metadata.yaml and SQLite storage; --vio checks IMU.
+Output: human-readable metadata, camera/TF details, and completeness warnings.
+Exit codes: 0 after inspection (including reported warnings), 1 on an unhandled
+    ROS or filesystem error, 2 on invalid CLI arguments.
+"""
+
 import argparse
 import sys
 from pathlib import Path

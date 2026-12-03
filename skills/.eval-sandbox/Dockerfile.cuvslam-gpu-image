@@ -1,0 +1,18 @@
+# Inactive image recipe: NVSkills CI does not build custom Dockerfiles.
+# Use the staging tool with --wheel, then build from the generated evals/ context.
+# BASE_IMAGE must be a maintainer-approved agent image pinned by digest, with
+# Python 3.10+ / venv and CUDA libraries matching the supplied released wheel.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+COPY files/cuvslam-repo/ /opt/cuVSLAM/
+COPY .reference/image/wheels/ /opt/eval/wheels/
+RUN mkdir -p /opt/eval \
+    && python3 -m venv /opt/cuvslam-runtime \
+    && /opt/cuvslam-runtime/bin/python -m pip install --upgrade pip \
+    && /opt/cuvslam-runtime/bin/python -m pip install /opt/eval/wheels/*.whl numpy scipy pillow pyyaml \
+    && /opt/cuvslam-runtime/bin/python -m pip install --no-deps /opt/cuVSLAM/tools/python_tools \
+    && /opt/cuvslam-runtime/bin/python -m pip freeze > /opt/eval/runtime-packages.txt
+
+# Image builds usually have no GPU. Test imports/GPU execution after registration.
+# Retain the base image's agent entrypoint, user, and sandbox security settings.

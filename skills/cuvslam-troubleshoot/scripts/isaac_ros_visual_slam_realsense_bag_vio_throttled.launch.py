@@ -25,12 +25,15 @@ Usage:
 
 Arguments:
     target_hz   float  Throttled image rate in Hz (default 60.0).
-                       ⚠ Do NOT set below 60 Hz for VIO — see Step 8a in SKILL.md.
+                       Prefer at least 60 Hz for VIO; monitor lower-rate comparisons.
     bag_path    str    Path to the ROS2 bag directory.
     rate        float  Bag playback rate (default 1.0).
     pose_diff_file str Output CSV for per-frame translation diffs.
 
 image_jitter_threshold_ms is computed automatically as ceil(3 × frame_period_ms).
+
+Output: throttled stereo/SLAM topics and per-frame translation-difference CSV.
+Exit codes: managed by ros2 launch; invalid rates fail during launch setup.
 """
 import math
 import os
@@ -48,6 +51,12 @@ def _launch_setup(context, *args, **kwargs):
     bag_path    = LaunchConfiguration('bag_path').perform(context)
     rate        = LaunchConfiguration('rate').perform(context)
     pose_diff_file = LaunchConfiguration('pose_diff_file').perform(context)
+
+    if not math.isfinite(target_hz) or target_hz <= 0:
+        raise ValueError('target_hz must be finite and greater than zero')
+    playback_rate = float(rate)
+    if not math.isfinite(playback_rate) or playback_rate <= 0:
+        raise ValueError('rate must be finite and greater than zero')
 
     # image_jitter_threshold = 3 × frame_period to absorb timer scheduling jitter
     threshold_ms = math.ceil(3000.0 / target_hz)
