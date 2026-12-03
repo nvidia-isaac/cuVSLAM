@@ -23,6 +23,11 @@ pip install "cuvslam-cu12[cuda,tensorrt]"
 python3 -c 'import cuvslam; cuvslam.build_anyloc_engine("anyloc.engine")'
 ```
 
+`build_anyloc_engine` downloads the DINOv2 model and exports it in a temporary venv, so it needs network access,
+Python 3.10 to 3.12 with the venv module, and about 1 GB of temporary space. See
+[models/anyloc](https://github.com/nvidia-isaac/cuVSLAM/blob/main/models/anyloc/README.md) for building the engine
+without network access.
+
 Supported platforms, Jetson notes and source builds are described in the
 [cuVSLAM README](https://github.com/nvidia-isaac/cuVSLAM#install-pycuvslam).
 

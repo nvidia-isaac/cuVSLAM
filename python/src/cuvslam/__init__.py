@@ -19,6 +19,7 @@ import ctypes
 import importlib.util
 import os
 import subprocess
+import sys
 import warnings
 from importlib import metadata as _metadata
 
@@ -94,19 +95,38 @@ from . import _cuvslam as _core
 from . import utils
 
 
-def build_anyloc_engine(engine_path):
-    """Build the AnyLoc TensorRT engine for this GPU and TensorRT with the builder and model this package ships."""
+def build_anyloc_engine(engine_path, *, python=None, checkpoint=None, dinov2_source=None):
+    """Build the AnyLoc TensorRT engine for this GPU and TensorRT, from the DINOv2 model it downloads.
+
+    Runs the ``build_anyloc_engine.py`` this package ships: it downloads the pinned DINOv2 source and ViT-S/14
+    checkpoint, exports the AnyLoc model to ONNX in a temporary venv, and builds the engine with this package's
+    builder, which checks it against the export's fp32 descriptors. Only the engine is kept. That takes network
+    access, Python 3.10 to 3.12 for the venv, and about 1 GB of temporary space; see
+    https://github.com/nvidia-isaac/cuVSLAM/blob/main/models/anyloc/README.md for building without network access.
+
+    Args:
+        engine_path: Where to write the engine.
+        python: Python 3.10 to 3.12 to make the venv from, when this Python is newer and none is on ``PATH``.
+        checkpoint: Local copy of ``dinov2_vits14_pretrain.pth``, instead of downloading it.
+        dinov2_source: Local copy of the pinned DINOv2 source, its GitHub tarball or the extracted tree, instead of
+            downloading it.
+
+    Raises:
+        subprocess.CalledProcessError: If the engine was not built; the script prints why.
+    """
     anyloc = os.path.join(os.path.dirname(__file__), 'anyloc')
-    model = os.path.join(anyloc, 'anyloc_vits14_l9_value_322')
+    command = [sys.executable, os.path.join(anyloc, 'build_anyloc_engine.py'), f'--engine={os.fspath(engine_path)}',
+               f'--builder={os.path.join(anyloc, "anyloc_engine_builder")}']
+    for flag, value in (('python', python), ('checkpoint', checkpoint), ('dinov2_source', dinov2_source)):
+        if value is not None:
+            command.append(f'--{flag}={os.fspath(value)}')
     env = dict(os.environ)
     spec = importlib.util.find_spec('tensorrt_libs')
     if spec is not None:
         # The TensorRT of the [tensorrt] extra, which VPR runs with too
         env['LD_LIBRARY_PATH'] = os.pathsep.join(
             [*(spec.submodule_search_locations or []), *filter(None, [env.get('LD_LIBRARY_PATH')])])
-    subprocess.run([os.path.join(anyloc, 'anyloc_engine_builder'), f'--onnx={model}.onnx', f'--engine={engine_path}',
-                    f'--reference_input={model}_reference_input.npy',
-                    f'--reference_output={model}_reference_output.npy'], check=True, env=env)
+    subprocess.run(command, check=True, env=env)
 
 
 # # Explicit exports for better IntelliSense

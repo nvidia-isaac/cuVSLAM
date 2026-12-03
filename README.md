@@ -183,7 +183,9 @@ combinations require an [installation from source](#install-from-source).
 Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
 the engine), not included in the wheels. The rest of cuVSLAM runs without it. Install it separately, or with the
 `tensorrt` extra (x86_64 and Jetson Thor). Then build the AnyLoc engine for your GPU once with
-`cuvslam.build_anyloc_engine(path)`.
+`cuvslam.build_anyloc_engine(path)`. It downloads the DINOv2 model and exports it in a temporary venv first, which
+takes network access, Python 3.10 to 3.12 with the venv module, and about 1 GB of temporary space
+([models/anyloc](models/anyloc/README.md#an-engine-belongs-to-one-gpu-architecture-and-one-tensorrt)).
 
 Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS installation is required.
 
@@ -232,8 +234,8 @@ Pre-built C++ SDK archives are available on the
 The desktop/server row represents four archives covering both Ubuntu versions with both listed CUDA versions. Select
 the archive matching your target, Ubuntu version, and CUDA version. Each archive contains `bin/libcuvslam.so`,
 `bin/cuvslam_api_launcher`, the public headers under `include/cuvslam/`, and the
-[AnyLoc engine](models/anyloc/README.md) builder `bin/anyloc_engine_builder` with its model under
-`share/cuvslam/anyloc/`.
+[AnyLoc engine](models/anyloc/README.md) builder `bin/anyloc_engine_builder` with
+`share/cuvslam/anyloc/build_anyloc_engine.py`, which downloads and exports the model the builder needs.
 
 For Python usage, [pre-built wheels](#install-from-wheels) are the recommended approach.
 

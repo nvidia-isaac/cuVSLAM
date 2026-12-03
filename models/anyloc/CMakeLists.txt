@@ -88,8 +88,21 @@ add_custom_command(
 )
 add_custom_target(anyloc_onnx ALL DEPENDS ${CUVSLAM_ANYLOC_ONNX})
 add_dependencies(anyloc_onnx anyloc_venv)
-# The ONNX model holds DINOv2 weights, so it ships with their license.
-configure_file(${dinov2_SOURCE_DIR}/LICENSE ${CMAKE_BINARY_DIR}/anyloc/LICENSE.dinov2 COPYONLY)
+
+# The packages ship these instead of the model; build_anyloc_engine.py runs both steps on the host from them.
+set(_package_dir ${CMAKE_BINARY_DIR}/anyloc/package)
+foreach(_file build_anyloc_engine.py requirements.txt anyloc_export/__init__.py anyloc_export/export_dinov2_onnx.py
+              anyloc_export/dinov2_value_facet.py)
+    configure_file(${_file} ${_package_dir}/${_file} COPYONLY)
+endforeach()
+configure_file(${_reference_image} ${_package_dir}/reference_image.png COPYONLY)
+file(CONFIGURE OUTPUT ${_package_dir}/export_pins.json CONTENT [[{
+  "layer": @CUVSLAM_ANYLOC_LAYER@,
+  "size": @CUVSLAM_ANYLOC_INPUT_SIZE@,
+  "dinov2_source": {"url": "@DINOV2_SOURCE_URL@", "sha256": "@DINOV2_SOURCE_SHA256@"},
+  "dinov2_checkpoint": {"url": "@DINOV2_CHECKPOINT_URL@", "sha256": "@DINOV2_CHECKPOINT_SHA256@"}
+}
+]] @ONLY)
 
 # Step 2.
 if(CUVSLAM_ANYLOC_ENGINE)

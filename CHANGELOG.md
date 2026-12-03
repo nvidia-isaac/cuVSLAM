@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The C++ archives and the Python wheels no longer ship the AnyLoc ONNX model and its reference arrays, which made up
+  59 MB of each package. `cuvslam.build_anyloc_engine()` and the archives' `share/cuvslam/anyloc/build_anyloc_engine.py`
+  download the pinned DINOv2 source and checkpoint and export the model on the host, in a temporary venv, before they
+  build the engine, and keep only the engine. That takes network access, or local copies, and Python 3.10 to 3.12.
+  `build_anyloc_engine()` takes them as the keyword arguments `python`, `checkpoint` and `dinov2_source`
+
 ## [18.0.0] - 2026-11-13
 
 Adds visual global localization: SLAM finds the rig in a saved map without a guess pose, using AnyLoc visual place

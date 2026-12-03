@@ -10,8 +10,9 @@ if [ "$#" -ne 1 ] && [ "$#" -ne 3 ]; then
   echo "  excluded CUDA libraries resolved from the system. Before installing, runs the"
   echo "  PyPI metadata check (twine check --strict), for abi3 wheels abi3audit, and for"
   echo "  aarch64 wheels a disassembly check that their libraries use no SVE (Orin lacks it)."
-  echo "  The abi3 wheel also builds and loads an AnyLoc engine, with the TensorRT of"
-  echo "  its tensorrt extra in place of the image's (Orin's wheel: JetPack's)."
+  echo "  The abi3 wheel also builds and loads an AnyLoc engine, from the DINOv2 model it"
+  echo "  downloads and exports, with the TensorRT of its tensorrt extra in place of the"
+  echo "  image's (Orin's wheel: JetPack's)."
   echo "  When expected_version and expected_git_sha are provided, also verifies that"
   echo "  get_version() identifies that clean source revision without '-modified'."
   exit 1
@@ -112,7 +113,8 @@ PY
   '
 
 # The abi3 wheel's AnyLoc engine, with the TensorRT of its tensorrt extra once the image's is gone.
-# Orin's wheel has no such extra and keeps JetPack's TensorRT.
+# Orin's wheel has no such extra and keeps JetPack's TensorRT. --network host also lets build_anyloc_engine()
+# download DINOv2 and the export's Python packages.
 docker run --runtime=nvidia --gpus all --rm --label "cuvslam.runner=${RUNNER_NAME:-local}" $TTY_FLAG --network host \
   -v "$OUTPUT_DIR:/output:ro" \
   cuvslam:local bash -c '

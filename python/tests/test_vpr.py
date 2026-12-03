@@ -13,9 +13,12 @@
 # of the software or derivative works thereof, you agree to be bound by this License.
 
 import os
+import pathlib
 import shutil
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -41,7 +44,7 @@ ANYLOC_ENGINE = os.environ.get("CUVSLAM_ANYLOC_ENGINE", "")
 needs_anyloc = unittest.skipUnless(
     os.path.isfile(ANYLOC_ENGINE), "needs the AnyLoc engine in CUVSLAM_ANYLOC_ENGINE")
 needs_cuda = unittest.skipUnless(vslam.is_cuda_build(), "use_vpr needs use_gpu, which needs a CUDA build")
-PACKAGED_BUILDER = os.path.join(os.path.dirname(vslam.__file__), "anyloc", "anyloc_engine_builder")
+PACKAGED_ANYLOC = os.path.join(os.path.dirname(vslam.__file__), "anyloc")
 
 def make_rig():
     cameras = data.generate_stereo_camera(W, H, BASELINE)
@@ -482,13 +485,26 @@ class TestVprVocabularyBuilder(unittest.TestCase):
         self.assertIn(self.path, str(caught.exception))
 
 
-@unittest.skipUnless(os.path.isfile(PACKAGED_BUILDER), "needs the AnyLoc builder of a TensorRT build")
 class TestBuildAnyLocEngine(unittest.TestCase):
-    def test_the_packaged_builder_makes_an_engine_vpr_runs(self):
-        with tempfile.TemporaryDirectory() as folder:
-            engine = os.path.join(folder, "anyloc.engine")
-            vslam.build_anyloc_engine(engine)
-            vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=engine)).add_image(noise_images(0)[0])
+    """build_anyloc_engine() runs the packaged script, which the wheel check runs for real (it downloads ~300 MB)."""
+
+    def test_passes_its_arguments_to_the_packaged_script(self):
+        with mock.patch("subprocess.run") as run:
+            vslam.build_anyloc_engine(pathlib.Path("/tmp/anyloc.engine"), python="/usr/bin/python3.12",
+                                      checkpoint=pathlib.Path("/data/dinov2_vits14_pretrain.pth"))
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], [
+            sys.executable, os.path.join(PACKAGED_ANYLOC, "build_anyloc_engine.py"), "--engine=/tmp/anyloc.engine",
+            "--builder=" + os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"), "--python=/usr/bin/python3.12",
+            "--checkpoint=/data/dinov2_vits14_pretrain.pth"])
+        self.assertTrue(run.call_args.kwargs["check"])
+
+    def test_leaves_out_the_local_copies_it_is_not_given(self):
+        with mock.patch("subprocess.run") as run:
+            vslam.build_anyloc_engine("anyloc.engine", dinov2_source="dinov2.tar.gz")
+        self.assertEqual(run.call_args.args[0][2:], [
+            "--engine=anyloc.engine", "--builder=" + os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"),
+            "--dinov2_source=dinov2.tar.gz"])
 
 
 @unittest.skipUnless(os.path.isdir(KITTI_07_DIR), f"needs real imagery at {KITTI_07_DIR}")

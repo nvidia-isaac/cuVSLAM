@@ -69,17 +69,18 @@ set_target_properties(_cuvslam PROPERTIES
 install(TARGETS _cuvslam LIBRARY DESTINATION cuvslam)
 install(FILES ${CUVSLAM_LIBRARY} DESTINATION cuvslam)
 
-# The AnyLoc engine builder and model for build_anyloc_engine(), when the build made them
-set(ANYLOC_DIR "${CUVSLAM_BUILD_DIR_PATH}/anyloc")
+# The AnyLoc engine builder for build_anyloc_engine(), and the script that exports the model for it, when the build
+# made them
+set(ANYLOC_PACKAGE_DIR "${CUVSLAM_BUILD_DIR_PATH}/anyloc/package")
 if(EXISTS "${CUVSLAM_BUILD_DIR_PATH}/bin/anyloc_engine_builder")
+    if(NOT EXISTS "${ANYLOC_PACKAGE_DIR}/build_anyloc_engine.py")
+        message(FATAL_ERROR
+            "${ANYLOC_PACKAGE_DIR} not found; configure the cuVSLAM build in ${CUVSLAM_BUILD_DIR_PATH} again.")
+    endif()
     install(PROGRAMS "${CUVSLAM_BUILD_DIR_PATH}/bin/anyloc_engine_builder" DESTINATION cuvslam/anyloc)
     # The build's RPATH would outrank the LD_LIBRARY_PATH that build_anyloc_engine() sets
     install(CODE "file(RPATH_REMOVE FILE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/cuvslam/anyloc/anyloc_engine_builder\")")
-    install(FILES "${ANYLOC_DIR}/anyloc_vits14_l9_value_322.onnx"
-                  "${ANYLOC_DIR}/anyloc_vits14_l9_value_322_reference_input.npy"
-                  "${ANYLOC_DIR}/anyloc_vits14_l9_value_322_reference_output.npy"
-                  "${ANYLOC_DIR}/LICENSE.dinov2"
-            DESTINATION cuvslam/anyloc)
+    install(DIRECTORY "${ANYLOC_PACKAGE_DIR}/" DESTINATION cuvslam/anyloc)
 endif()
 
 # The C++ build's notices plus nanobind and its bundled tsl::robin_map, both compiled into _cuvslam (NB_STATIC)
