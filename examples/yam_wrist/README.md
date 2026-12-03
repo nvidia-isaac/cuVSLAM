@@ -53,3 +53,72 @@ The right wrist camera spends frames ~250-300 inside a textureless bin while pla
 of landmarks are available to PnP; the minimum-landmark check turns those frames into reported tracking losses instead
 of large wrong motions (without it the right arm reaches 8.2 cm ATE). The right arm's mask range was tuned on this
 recording and is not expected to transfer to other recordings as is.
+
+## Multi-camera map merging experiment
+
+Maps the left wrist, top and right wrist cameras independently (headless, no Rerun), aligns the maps with FPFH + RANSAC
+and ICP on the landmarks stored in the map databases, merges them into one LMDB map and shows it in Rerun.
+
+```bash
+pip install open3d   # FPFH + RANSAC in align_maps.py (the maps are read by the native map_extractor, no LMDB package)
+cmake --build <build> --target map_extractor map_merger
+export CUVSLAM_MAP_EXTRACTOR=<build>/bin/map_extractor
+
+# 1. one SLAM map per camera: <out>/{left,top,right}/data.mdb (Slam.save_map), alignment.json, trajectory.json
+python track_yam_maps.py --data <recording> --out maps
+# 2. ref_from_map per map (first map = reference) -> merge config; --data also prints the error vs ground truth
+python align_maps.py --maps maps/top maps/left maps/right --out maps/merge.json --max-yaw-deg 30 \
+    --data <recording> --gt-out maps/merge_gt.json
+# 3. merge the maps (pose graphs, landmarks, descriptors, hypothesis) into one new LMDB map
+<build>/bin/map_merger --config=maps/merge.json --out=maps/merged
+# 4. view any LMDB map (a merged one is coloured per source map)
+python view_map.py --map maps/merged            # or --save merged.rrd
+```
+
+- **`track_yam_maps.py`** uses the settings of `track_yam_wrist.py` (gripper mask, table-aligned start, scene bounds,
+  minimum PnP landmarks) without any visualization and writes each SLAM map through `Slam.save_map`.
+- **`map_extractor`** (`tools/map_extractor`) is the native reader of the database: it opens the LMDB with the library's
+  own code and dumps keyframe poses, pose graph edges and landmark world positions. `map_io.py` wraps it.
+- **`align_maps.py`** normalizes every landmark cloud to its table plane (gravity, tilt and height), removes the plane
+  landmarks (they carry no yaw), proposes initial poses with FPFH + RANSAC (Open3D) and from a yaw grid, refines each by
+  yaw-constrained trimmed ICP, and keeps the one with the most mutual nearest-neighbour landmark pairs. `--max-yaw-deg`
+  is an optional prior for cameras that start with a similar heading.
+- **`tools/map_merger`** appends the maps into a new database. Everything the format stores is copied: keyframes
+  (info, landmark lists, merged keyframe transforms), edges (transform, covariance, statistic), landmark observations
+  (keyframe-space coordinates, eye points, probes), descriptors, and the pose graph hypothesis. Each map's keyframe poses
+  are moved by its 4x4 `ref_from_map`; keyframe-space landmark data does not change by that. Keyframe, edge and landmark
+  ids are shifted, the spatial cells are rebuilt from the moved poses, and (`--link_maps`) one loose edge per extra map
+  joins its nearest keyframe to the first map's. It uses the new `PoseGraph::AppendFrom` and `LSIGrid::AppendFrom`
+  (tests in `libs/slam/test/map_append_test.cpp`) and writes `merge_info.json` next to the database.
+
+### Localizing in the merged map
+
+```bash
+# frame 0 of each camera is localized in the merged map (guess = ground truth pose), then tracking goes on; all
+# cameras run in lockstep and draw into one Rerun recording (--save run.rrd to record instead of opening the viewer)
+python track_localized.py --data <recording> --map maps/merged --merge-config maps/merge_gt.json --arms top,left,right
+# localize every frame of one camera independently and print success rate / error statistics (CSV with --out)
+python localize_in_map_frames.py --data <recording> --map maps/merged --merge-config maps/merge_gt.json --arm left
+```
+
+`track_localized.py` draws the merged map (landmarks per source map; keyframes and pose graph start hidden), a 1 cm grid
+in the table plane, each camera's ground truth and SLAM path, its image with the 2D observations and, as white points,
+the 3D landmarks of those observations (wrist cameras). `merge_gt.json` is the merge config with ground-truth
+transforms (`align_maps.py --gt-out`); with it, frame 0 of every camera localizes at once and the SLAM poses stay within
+0.03 cm (top), 0.8 cm (left) and 2.2 cm (right, 24 frames lost in the bin) RMSE of the ground truth.
+
+### Results on `yam_flat_boxes_stereo`
+
+| Step | Result |
+| --- | --- |
+| Maps | left 39 keyframes / 2178 landmarks, top 5 / 571, right 68 / 3189 (ATE as in the table above) |
+| Merge (ground-truth transforms) | 112 keyframes, 5938 landmarks, 115 edges; landmark and keyframe positions equal `ref_from_map @ original` to 2e-7 m; cuVSLAM `localize_in_map` on the merged map gives 0.06 - 0.5 cm pose error for frames of all three cameras |
+| Alignment, left -> top (yaw prior 30 deg) | 0.97 deg, 0.83 cm |
+| Alignment, right -> top (yaw prior 30 deg) | 8.9 deg, 23 cm: **not reliable** |
+| Alignment without yaw prior | fails for both (the best-scoring candidate is wrong) |
+
+Geometry alone does not constrain the alignment well here: each camera triangulates different feature points, mostly on
+the table plane, and the true alignment has only about 30 mutual landmark pairs within 1.5 cm (18 between the two wrist
+maps), no more than wrong candidates reach. FPFH + RANSAC on these sparse clouds did not find the true pose on its own.
+Descriptor matches between the maps' landmarks would give far better correspondences than geometry; they are stored in
+the databases but not used by this experiment.

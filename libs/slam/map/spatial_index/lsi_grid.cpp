@@ -680,6 +680,41 @@ uint64_t LSIGrid::LandmarksCount() const {
   return count;
 }
 
+bool LSIGrid::AppendFrom(const LSIGrid& other, KeyFrameId keyframe_id_offset, LandmarkId landmark_id_offset) {
+  if (landmark_id_offset < next_landmark_auto_id_) {
+    SlamStderr("Failed to append landmarks: id offset %zd is below the next landmark id %zd.\n", landmark_id_offset,
+               next_landmark_auto_id_);
+    return false;
+  }
+  if (other.cell_size_ != cell_size_) {
+    SlamStderr("Failed to append landmarks: cell size %f differs from %f.\n", other.cell_size_, cell_size_);
+    return false;
+  }
+  std::vector<LandmarkId> ids;
+  other.Query([&](LandmarkId id) {
+    ids.push_back(id);
+    return true;
+  });
+  for (const LandmarkId id : ids) {
+    const GridLandmark* src = other.GetLandmarkOrStaged(id);
+    if (!src) {
+      continue;
+    }
+    GridLandmark copy = *src;
+    const FeatureDescriptor fd = src->have_to_get_descriptor_from_db ? other.GetLandmarkFeatureDescriptor(id) : src->fd;
+    // A descriptor read from the database points into its memory map: own a copy.
+    copy.fd = (fd && fd.is_const_memory()) ? feature_descriptor_ops_.Copy(fd) : fd;
+    copy.have_to_get_descriptor_from_db = false;
+    copy.cells.clear();  // rebuilt from the keyframe poses by SyncDatabase()
+    for (LandmarkInKeyframe& kf : copy.keyframes) {
+      kf.keyframe_id += keyframe_id_offset;
+    }
+    staged_landmarks_[id + landmark_id_offset] = std::move(copy);
+  }
+  next_landmark_auto_id_ = landmark_id_offset + other.next_landmark_auto_id_;
+  return true;
+}
+
 // rebuild all grid
 void LSIGrid::RebuildAllGridCells(const PoseGraphHypothesis& pose_graph_hypothesis) {
   TRACE_EVENT ev = profiler_domain_.trace_event("RebuildAllGridCells()", profiler_color_);

@@ -80,6 +80,40 @@ void PoseGraph::Clear() {
   next_edge_auto_id_ = 0;
 }
 
+KeyFrameId PoseGraph::GetNextKeyframeId() const { return next_keyframe_auto_id_; }
+
+bool PoseGraph::AppendFrom(const PoseGraph& other, KeyFrameId keyframe_id_offset, LandmarkId landmark_id_offset) {
+  if (keyframe_id_offset < next_keyframe_auto_id_) {
+    SlamStderr("Failed to append pose graph: keyframe id offset %zd is below the next keyframe id %zd.\n",
+               keyframe_id_offset, next_keyframe_auto_id_);
+    return false;
+  }
+  const EdgeId edge_id_offset = next_edge_auto_id_;
+  for (const auto& [keyframe_id, keyframe] : other.keyframes_) {
+    PoseGraphKeyFrame copy = keyframe;
+    for (LandmarkId& landmark_id : copy.landmarks) {
+      landmark_id += landmark_id_offset;
+    }
+    keyframes_[keyframe_id + keyframe_id_offset] = std::move(copy);
+  }
+  for (const auto& [edge_id, edge] : other.edges_) {
+    Edge copy = edge;
+    copy.from_keyframe += keyframe_id_offset;
+    copy.to_keyframe += keyframe_id_offset;
+    const EdgeId new_edge_id = edge_id + edge_id_offset;
+    edges_[new_edge_id] = copy;
+    edges_to_[copy.from_keyframe].push_back(copy.to_keyframe);
+    edges_from_[copy.to_keyframe].push_back(copy.from_keyframe);
+    edges_from_to_[std::pair(copy.from_keyframe, copy.to_keyframe)] = new_edge_id;
+  }
+  next_keyframe_auto_id_ = keyframe_id_offset + other.next_keyframe_auto_id_;
+  next_edge_auto_id_ = edge_id_offset + other.next_edge_auto_id_;
+  if (head_keyframe_id_ == InvalidKeyFrameId && other.head_keyframe_id_ != InvalidKeyFrameId) {
+    head_keyframe_id_ = other.head_keyframe_id_ + keyframe_id_offset;
+  }
+  return true;
+}
+
 const PoseGraphKeyFrame& PoseGraph::GetKeyframe(KeyFrameId id) const { return keyframes_.at(id); }
 
 bool PoseGraph::GetHeadKeyframe(KeyFrameId& head_keyframe_id) const {

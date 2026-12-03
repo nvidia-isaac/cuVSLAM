@@ -82,6 +82,17 @@ public:
 
   size_t GetKeyframeCount() const;
 
+  // Id that the next AddKeyframe() (or the next AppendFrom() as keyframe_id_offset) hands out.
+  KeyFrameId GetNextKeyframeId() const;
+
+  // Appends a disjoint copy of `other`: every keyframe (info, landmark list, merged keyframe transforms, frame
+  // information) and every edge (transform, covariance, statistic) keeps its content. Keyframe ids of `other` are
+  // shifted by keyframe_id_offset, the landmark ids in its keyframes by landmark_id_offset, edge ids by the current
+  // next edge id. keyframe_id_offset must be >= GetNextKeyframeId() so that ids do not collide. The head keyframe of
+  // this graph stays unless it has none; then the head of `other` is taken. Returns false, changing nothing, when the
+  // offset would collide with the existing keyframes.
+  bool AppendFrom(const PoseGraph& other, KeyFrameId keyframe_id_offset, LandmarkId landmark_id_offset);
+
   /*
    * Build pose-graph
    */

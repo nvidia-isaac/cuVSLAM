@@ -168,6 +168,17 @@ public:
     QueryLandmarkRelationsV(id, func);
   }
 
+  // Id that the next AddLandmark() (or the next AppendFrom() as landmark_id_offset) hands out.
+  LandmarkId GetNextLandmarkId() const { return next_landmark_auto_id_; }
+
+  // Appends a copy of every landmark of `other` (observations with their keyframe-space coordinates, eye points,
+  // probe statistics, timestamp, descriptor) as staged landmarks. Landmark ids are shifted by landmark_id_offset
+  // (>= GetNextLandmarkId()), keyframe ids by keyframe_id_offset. Keyframe-space coordinates stay valid because the
+  // caller moves whole keyframes: it must give every shifted keyframe its pose in the pose graph hypothesis, then
+  // SyncDatabase() builds the spatial cells from those poses. Needs the same cell size and descriptor type as `other`.
+  // Returns false, changing nothing, when the offset is too small or the cell sizes differ.
+  bool AppendFrom(const LSIGrid& other, KeyFrameId keyframe_id_offset, LandmarkId landmark_id_offset);
+
   // rebuild all grid
   void RebuildAllGridCells(const PoseGraphHypothesis& pose_graph_hypothesis);
   size_t ReduceLandmarks();
