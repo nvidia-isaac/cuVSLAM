@@ -800,7 +800,7 @@ bool InertialOptimizer::OptimizeInertialAdaptive(
 
   // After joint optimization: reintegrate with refined gyro bias, then refine KF poses.
   // Replace visual rotation with IMU-propagated rotation and estimate translation direction
-  // from epipolar geometry with known R. Similar to Stereo-NEC's EstimateTranslation.
+  // from epipolar geometry with known R.
   for (size_t i = 0; i + 1 < poses.size(); i++) {
     poses[i].preintegration.SetNewBias(gyro_bias, acc_bias);
     poses[i].preintegration.Reintegrate(calib);
