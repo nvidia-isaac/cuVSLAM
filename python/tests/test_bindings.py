@@ -719,6 +719,18 @@ class TestLandmarkBounds(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 vslam.Odometry(self._rig(), vslam.Odometry.Config(landmark_bounds=[box]))
 
+    def test_min_pnp_landmarks(self):
+        self.assertEqual(vslam.Odometry.Config().min_pnp_landmarks, 0)
+        cfg = vslam.Odometry.Config(rectified_stereo_camera=True, min_pnp_landmarks=15)
+        self.assertEqual(cfg.min_pnp_landmarks, 15)
+        vslam.Odometry(self._rig(), cfg)
+        cfg.min_pnp_landmarks = -1
+        with self.assertRaisesRegex(ValueError, 'min_pnp_landmarks'):
+            vslam.Odometry(self._rig(), cfg)
+        mono = vslam.Odometry.Config(odometry_mode=vslam.Odometry.OdometryMode.Mono, min_pnp_landmarks=15)
+        with self.assertRaisesRegex(ValueError, 'min_pnp_landmarks'):
+            vslam.Odometry(vslam.Rig(self._rig().cameras[:1]), mono)
+
     def test_odometry_rejects_bounds_in_mono_mode(self):
         box = vslam.Odometry.BoundingBox(min=[-1, -1, 0], max=[1, 1, 2])
         cfg = vslam.Odometry.Config(odometry_mode=vslam.Odometry.OdometryMode.Mono, landmark_bounds=[box])

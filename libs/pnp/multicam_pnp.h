@@ -53,6 +53,10 @@ struct PNPSettings {
 
   int32_t min_observations = 13;
 
+  // Minimum number of distinct 3D landmarks matched to the observations; fewer fails the solve. 0 disables.
+  // Unlike min_observations, which counts every input observation, this counts only usable 2D-3D matches.
+  int32_t min_landmarks = 0;
+
   float cost_thresh = 0.6;
 };
 

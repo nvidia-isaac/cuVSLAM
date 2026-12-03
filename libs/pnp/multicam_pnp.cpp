@@ -17,6 +17,8 @@
 
 #include "pnp/multicam_pnp.h"
 
+#include <unordered_set>
+
 #include "common/log.h"
 #include "common/rerun.h"
 #include "common/rotation_utils.h"
@@ -163,7 +165,8 @@ bool PNPSolver::solve(Isometry3T& rig_from_world, Matrix6T& static_info_exp,
                       const std::unordered_map<TrackId, Vector3T>& landmarks, const PNPSettings& settings) const {
   TRACE_EVENT ev = profiler_domain_.trace_event("solve");
 
-  if (settings.max_iteration < 0 || settings.max_obs_per_camera < 0 || settings.min_observations < 0) {
+  if (settings.max_iteration < 0 || settings.max_obs_per_camera < 0 || settings.min_observations < 0 ||
+      settings.min_landmarks < 0) {
     TraceError("PNPSettings count fields must be non-negative");
     return false;
   }
@@ -211,6 +214,18 @@ bool PNPSolver::solve(Isometry3T& rig_from_world, Matrix6T& static_info_exp,
       const camera::Observation& obs = ref.get();
       const Vector3T& point = landmarks.at(obs.id);
       landmark_for_observation_.push_back(std::cref(point));
+    }
+  }
+
+  if (settings.min_landmarks > 0) {
+    std::unordered_set<TrackId> matched_landmarks;
+    for (const auto& ref : observations_) {
+      matched_landmarks.insert(ref.get().id);
+    }
+    if (matched_landmarks.size() < static_cast<size_t>(settings.min_landmarks)) {
+      TraceMessageIf(settings.verbose, "Num matched landmarks = {%d} is less then min (%d)",
+                     static_cast<int>(matched_landmarks.size()), settings.min_landmarks);
+      return false;
     }
   }
 

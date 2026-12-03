@@ -195,6 +195,9 @@ void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, c
       }
       dst_cfg["landmark_bounds"] = boxes;
     }
+    if (cfg.min_pnp_landmarks > 0) {
+      dst_cfg["min_pnp_landmarks"] = cfg.min_pnp_landmarks;
+    }
     dst_cfg["rgbd_settings"]["depth_scale_factor"] = cfg.rgbd_settings.depth_scale_factor;
     dst_cfg["rgbd_settings"]["depth_camera_id"] = cfg.rgbd_settings.depth_camera_id;
     dst_cfg["rgbd_settings"]["enable_depth_stereo_tracking"] = cfg.rgbd_settings.enable_depth_stereo_tracking;

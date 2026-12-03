@@ -554,6 +554,11 @@ public:
     /// Used in Multicamera, Inertial and RGBD modes; must be empty in Mono and Multisensor modes.
     /// Default: empty (no bounds).
     std::vector<BoundingBox> landmark_bounds;
+    /// Minimum number of distinct 3D landmarks the visual PnP must match in a frame. With fewer, the frame's PnP
+    /// fails and odometry reports tracking lost (Track() returns no pose, and the odometry map is reset); tracking
+    /// resumes on later frames from the last good pose. Used in Multicamera mode only; must be 0 in other modes.
+    /// Default: 0 (disabled).
+    int32_t min_pnp_landmarks = 0;
   };
 
   // TODO(vikuznetsov): remove when https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88165 is fixed

@@ -707,7 +707,7 @@ NB_MODULE(_cuvslam, m) {
       // WARNING: the order of init arguments in this definition must coincide with the order in the structure
       .def(nb::init<Odometry::MulticameraMode, Odometry::OdometryMode, bool, bool, bool, bool, bool, bool, bool, bool,
                     float, std::string, bool, const Odometry::RGBDSettings&, const Odometry::MultisensorSettings&,
-                    float, float, std::vector<Odometry::BoundingBox>>(),
+                    float, float, std::vector<Odometry::BoundingBox>, int32_t>(),
            nb::kw_only(), nb::arg("multicam_mode") = Odometry::Config{}.multicam_mode,
            nb::arg("odometry_mode") = Odometry::Config{}.odometry_mode, nb::arg("use_gpu") = Odometry::Config{}.use_gpu,
            nb::arg("async_sba") = Odometry::Config{}.async_sba,
@@ -723,7 +723,8 @@ NB_MODULE(_cuvslam, m) {
            nb::arg("rgbd_settings") = Odometry::Config{}.rgbd_settings,
            nb::arg("multisensor_settings") = Odometry::Config{}.multisensor_settings,
            nb::arg("min_depth") = Odometry::Config{}.min_depth, nb::arg("max_depth") = Odometry::Config{}.max_depth,
-           nb::arg("landmark_bounds") = Odometry::Config{}.landmark_bounds)
+           nb::arg("landmark_bounds") = Odometry::Config{}.landmark_bounds,
+           nb::arg("min_pnp_landmarks") = Odometry::Config{}.min_pnp_landmarks)
       .def_rw("multicam_mode", &Odometry::Config::multicam_mode, "See :class:`Odometry.MulticameraMode`")
       .def_rw("odometry_mode", &Odometry::Config::odometry_mode, "See :class:`Odometry.OdometryMode`")
       .def_rw("use_gpu", &Odometry::Config::use_gpu, "Enable to use GPU acceleration")
@@ -758,7 +759,10 @@ NB_MODULE(_cuvslam, m) {
               "List of :class:`Odometry.BoundingBox` in the odometry world frame. A new landmark is dropped right "
               "after stereo triangulation when it is outside every box (the track is retried on the next keyframe). "
               "Empty (default) keeps all landmarks. Used in Multicamera, Inertial and RGBD modes. Assign a whole "
-              "list: the attribute returns a copy, so appending to it does not change the config.");
+              "list: the attribute returns a copy, so appending to it does not change the config.")
+      .def_rw("min_pnp_landmarks", &Odometry::Config::min_pnp_landmarks,
+              "Minimum number of distinct 3D landmarks the visual PnP must match in a frame; with fewer, tracking is "
+              "reported lost for that frame (track() returns no pose). 0 (default) disables. Multicamera mode only.");
 
   // Odometry::State binding
   nb::class_<Odometry::State>(odom_cls, "State",

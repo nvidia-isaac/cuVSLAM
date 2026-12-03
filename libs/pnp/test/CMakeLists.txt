@@ -12,7 +12,7 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
-set(SOURCES)
+set(SOURCES multicam_pnp_min_landmarks_test.cpp)
 
 set(LIBS
     testing
