@@ -36,8 +36,9 @@ fi
 TTY_FLAG=""
 [ -t 0 ] && TTY_FLAG="-it"
 
-# Root, so the check can remove the image's TensorRT; --network host for uv's Pythons and the wheels' dependencies
+# --network host so uv can fetch the Python versions and the wheels' dependencies
 docker run --runtime=nvidia --gpus all --rm --label "cuvslam.runner=${RUNNER_NAME:-local}" $TTY_FLAG --network host \
+  --user "$(id -u):$(id -g)" --group-add video -e HOME=/tmp \
   -v "$SRC_DIR:/cuvslam:ro" \
   -v "$OUTPUT_DIR:/output:ro" \
   -e EXPECTED_VERSION="$EXPECTED_VERSION" \
