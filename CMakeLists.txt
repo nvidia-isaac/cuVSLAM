@@ -73,9 +73,9 @@ option(USE_RERUN "Use Rerun for visualization" OFF)
 # Needed for VPR AnyLoc
 cuvslam_dependent_option(USE_TENSORRT "Build the AnyLoc visual place recognition backend (requires TensorRT 8.6+)"
     USE_CUDA)
-# ONNX export in a Python venv, then a TensorRT engine build; see models/anyloc
+# models/anyloc/build_anyloc_engine.sh: ONNX export in a uv venv, then a TensorRT engine build
 cuvslam_dependent_option(CUVSLAM_BUILD_ANYLOC_ENGINE
-    "Build the AnyLoc TensorRT engine (needs network access and a GPU)" USE_TENSORRT)
+    "Build the AnyLoc TensorRT engine (needs network access, uv and a GPU)" USE_TENSORRT)
 
 setup_cuvslam_settings()
 

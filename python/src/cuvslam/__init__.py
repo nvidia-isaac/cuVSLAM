@@ -95,32 +95,29 @@ from . import _cuvslam as _core
 from . import utils
 
 
-def build_anyloc_engine(engine_path, *, python=None, checkpoint=None, dinov2_source=None):
+def build_anyloc_engine(engine_path, work_dir=None):
     """Build the AnyLoc TensorRT engine for this GPU and TensorRT, from the DINOv2 model it downloads.
 
-    Runs the ``build_anyloc_engine.py`` this package ships: it downloads the pinned DINOv2 source and ViT-S/14
-    checkpoint, exports the AnyLoc model to ONNX in a temporary venv, and builds the engine with this package's
-    builder, which checks it against the export's fp32 descriptors. Only the engine is kept. That takes network
-    access, Python 3.10 to 3.12 for the venv, and about 1 GB of temporary space; see
-    https://github.com/nvidia-isaac/cuVSLAM/blob/main/models/anyloc/README.md for building without network access.
+    Runs the ``build_anyloc_engine.sh`` this package ships, which needs network access, curl and uv
+    (https://docs.astral.sh/uv/): it downloads the pinned DINOv2 model, exports it to ONNX in a uv venv, and builds
+    the engine with this package's builder, which checks it against the export's fp32 descriptors.
 
     Args:
         engine_path: Where to write the engine.
-        python: Python 3.10 to 3.12 to make the venv from, when this Python is newer and none is on ``PATH``.
-        checkpoint: Local copy of ``dinov2_vits14_pretrain.pth``, instead of downloading it.
-        dinov2_source: Local copy of the pinned DINOv2 source, its GitHub tarball or the extracted tree, instead of
-            downloading it.
+        work_dir: Where to keep the downloads, the venv, the ONNX model and its reference arrays, so that another
+            call downloads nothing; without it, only the engine is kept.
 
     Raises:
         subprocess.CalledProcessError: If the engine was not built; the script prints why.
     """
     anyloc = os.path.join(os.path.dirname(__file__), 'anyloc')
-    command = [sys.executable, os.path.join(anyloc, 'build_anyloc_engine.py'), f'--engine={os.fspath(engine_path)}',
-               f'--builder={os.path.join(anyloc, "anyloc_engine_builder")}']
-    for flag, value in (('python', python), ('checkpoint', checkpoint), ('dinov2_source', dinov2_source)):
-        if value is not None:
-            command.append(f'--{flag}={os.fspath(value)}')
+    command = ['bash', os.path.join(anyloc, 'build_anyloc_engine.sh'), os.path.join(anyloc, 'anyloc_engine_builder'),
+               os.fspath(engine_path)]
+    if work_dir is not None:
+        command.append(os.fspath(work_dir))
     env = dict(os.environ)
+    # Also the uv that pip installed next to this Python, in a venv that is not activated
+    env['PATH'] = os.pathsep.join(filter(None, [os.path.dirname(sys.executable), env.get('PATH')]))
     spec = importlib.util.find_spec('tensorrt_libs')
     if spec is not None:
         # The TensorRT of the [tensorrt] extra, which VPR runs with too

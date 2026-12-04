@@ -488,23 +488,23 @@ class TestVprVocabularyBuilder(unittest.TestCase):
 class TestBuildAnyLocEngine(unittest.TestCase):
     """build_anyloc_engine() runs the packaged script, which the wheel check runs for real (it downloads ~300 MB)."""
 
-    def test_passes_its_arguments_to_the_packaged_script(self):
+    def run_script(self, *args):
         with mock.patch("subprocess.run") as run:
-            vslam.build_anyloc_engine(pathlib.Path("/tmp/anyloc.engine"), python="/usr/bin/python3.12",
-                                      checkpoint=pathlib.Path("/data/dinov2_vits14_pretrain.pth"))
+            vslam.build_anyloc_engine(*args)
         run.assert_called_once()
-        self.assertEqual(run.call_args.args[0], [
-            sys.executable, os.path.join(PACKAGED_ANYLOC, "build_anyloc_engine.py"), "--engine=/tmp/anyloc.engine",
-            "--builder=" + os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"), "--python=/usr/bin/python3.12",
-            "--checkpoint=/data/dinov2_vits14_pretrain.pth"])
         self.assertTrue(run.call_args.kwargs["check"])
+        return run.call_args.args[0], run.call_args.kwargs["env"]
 
-    def test_leaves_out_the_local_copies_it_is_not_given(self):
-        with mock.patch("subprocess.run") as run:
-            vslam.build_anyloc_engine("anyloc.engine", dinov2_source="dinov2.tar.gz")
-        self.assertEqual(run.call_args.args[0][2:], [
-            "--engine=anyloc.engine", "--builder=" + os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"),
-            "--dinov2_source=dinov2.tar.gz"])
+    def test_runs_the_packaged_script_with_the_packaged_builder(self):
+        command, env = self.run_script(pathlib.Path("/tmp/anyloc.engine"))
+        self.assertEqual(command, ["bash", os.path.join(PACKAGED_ANYLOC, "build_anyloc_engine.sh"),
+                                   os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"), "/tmp/anyloc.engine"])
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], os.path.dirname(sys.executable))
+
+    def test_passes_the_work_folder_to_keep(self):
+        command, _ = self.run_script("anyloc.engine", pathlib.Path("/data/anyloc"))
+        self.assertEqual(command[2:], [os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"), "anyloc.engine",
+                                       "/data/anyloc"])
 
 
 @unittest.skipUnless(os.path.isdir(KITTI_07_DIR), f"needs real imagery at {KITTI_07_DIR}")

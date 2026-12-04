@@ -21,11 +21,15 @@ declare -a sources=(
   "$REPO_ROOT/LICENSE"
   "$BUILD_OUTPUT/build/THIRD_PARTY_NOTICES.txt"
   "$BUILD_OUTPUT/build/bin/anyloc_engine_builder"
+  "$REPO_ROOT/models/anyloc/build_anyloc_engine.sh"
+  "$REPO_ROOT/models/anyloc/requirements.txt"
+  "$REPO_ROOT/test_data/sof/left.png"
+  "$REPO_ROOT/models/anyloc/anyloc_export/__init__.py"
+  "$REPO_ROOT/models/anyloc/anyloc_export/dinov2_value_facet.py"
+  "$REPO_ROOT/models/anyloc/anyloc_export/export_dinov2_onnx.py"
 )
-# What build_anyloc_engine.py exports the AnyLoc model with, staged by models/anyloc/CMakeLists.txt
-anyloc_package="$BUILD_OUTPUT/build/anyloc/package"
 
-for source in "${sources[@]}" "$anyloc_package/build_anyloc_engine.py"; do
+for source in "${sources[@]}"; do
   if [ ! -f "$source" ]; then
     echo "Required C++ distribution file is missing: $source" >&2
     exit 1
@@ -35,7 +39,7 @@ done
 staging_dir=$(mktemp -d)
 trap 'rm -rf "$staging_dir"' EXIT
 
-mkdir -p "$staging_dir/bin" "$staging_dir/include/cuvslam" "$staging_dir/share/cuvslam/anyloc" \
+mkdir -p "$staging_dir/bin" "$staging_dir/include/cuvslam" "$staging_dir/share/cuvslam/anyloc/anyloc_export" \
   "$(dirname "$ARCHIVE_PATH")"
 install -m 0755 "${sources[0]}" "$staging_dir/bin/libcuvslam.so"
 install -m 0755 "${sources[1]}" "$staging_dir/bin/cuvslam_api_launcher"
@@ -46,8 +50,10 @@ install -m 0644 "${sources[5]}" "$staging_dir/include/cuvslam/vpr_vocabulary_bui
 install -m 0644 "${sources[6]}" "$staging_dir/LICENSE"
 install -m 0644 "${sources[7]}" "$staging_dir/THIRD_PARTY_NOTICES.txt"
 install -m 0755 "${sources[8]}" "$staging_dir/bin/anyloc_engine_builder"
-cp -R "$anyloc_package/." "$staging_dir/share/cuvslam/anyloc/"
-chmod -R u=rwX,go=rX "$staging_dir/share/cuvslam/anyloc"
+install -m 0755 "${sources[9]}" "$staging_dir/share/cuvslam/anyloc/build_anyloc_engine.sh"
+install -m 0644 "${sources[10]}" "$staging_dir/share/cuvslam/anyloc/requirements.txt"
+install -m 0644 "${sources[11]}" "$staging_dir/share/cuvslam/anyloc/reference_image.png"
+install -m 0644 "${sources[@]:12}" "$staging_dir/share/cuvslam/anyloc/anyloc_export/"
 
 tar -czf "$ARCHIVE_PATH" -C "$staging_dir" .
 
@@ -65,8 +71,7 @@ expected_manifest=$(
     share/cuvslam/anyloc/anyloc_export/__init__.py \
     share/cuvslam/anyloc/anyloc_export/dinov2_value_facet.py \
     share/cuvslam/anyloc/anyloc_export/export_dinov2_onnx.py \
-    share/cuvslam/anyloc/build_anyloc_engine.py \
-    share/cuvslam/anyloc/export_pins.json \
+    share/cuvslam/anyloc/build_anyloc_engine.sh \
     share/cuvslam/anyloc/reference_image.png \
     share/cuvslam/anyloc/requirements.txt
 )

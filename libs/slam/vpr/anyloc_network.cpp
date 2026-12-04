@@ -181,7 +181,7 @@ AnyLocNetwork::AnyLocNetwork(const std::string& engine_path) {
                              kTensorRtVersion + " can run on this GPU (" + logger.TakeLastError() +
                              "). An engine only loads into the TensorRT version and onto the GPU architecture that "
                              "built it: rebuild it with cuvslam.build_anyloc_engine(), the C++ package's "
-                             "share/cuvslam/anyloc/build_anyloc_engine.py or the anyloc_engine CMake target.");
+                             "share/cuvslam/anyloc/build_anyloc_engine.sh or the anyloc_engine CMake target.");
   }
 
   const nvinfer1::ICudaEngine& engine = *engine_;

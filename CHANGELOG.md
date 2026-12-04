@@ -5,10 +5,13 @@
 ### Changed
 
 - The C++ archives and the Python wheels no longer ship the AnyLoc ONNX model and its reference arrays, which made up
-  59 MB of each package. `cuvslam.build_anyloc_engine()` and the archives' `share/cuvslam/anyloc/build_anyloc_engine.py`
-  download the pinned DINOv2 source and checkpoint and export the model on the host, in a temporary venv, before they
-  build the engine, and keep only the engine. That takes network access, or local copies, and Python 3.10 to 3.12.
-  `build_anyloc_engine()` takes them as the keyword arguments `python`, `checkpoint` and `dinov2_source`
+  59 MB of each package. `cuvslam.build_anyloc_engine()` and the archives' `share/cuvslam/anyloc/build_anyloc_engine.sh`
+  download the pinned DINOv2 source and checkpoint and export the model on the host before they build the engine,
+  which takes network access, curl and [uv](https://docs.astral.sh/uv/). `build_anyloc_engine()` takes a `work_dir`
+  that keeps the downloads for the next call
+- Building the AnyLoc engine from source runs the same script and needs uv instead of a Python 3.10 to 3.12 with the
+  venv module. `CUVSLAM_ANYLOC_PYTHON` and `CUVSLAM_DINOV2_CHECKPOINT` are gone: without network access, put the
+  downloads into the build tree's `anyloc/`
 
 ## [18.0.0] - 2026-11-13
 

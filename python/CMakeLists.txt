@@ -69,18 +69,19 @@ set_target_properties(_cuvslam PROPERTIES
 install(TARGETS _cuvslam LIBRARY DESTINATION cuvslam)
 install(FILES ${CUVSLAM_LIBRARY} DESTINATION cuvslam)
 
-# The AnyLoc engine builder for build_anyloc_engine(), and the script that exports the model for it, when the build
-# made them
-set(ANYLOC_PACKAGE_DIR "${CUVSLAM_BUILD_DIR_PATH}/anyloc/package")
+# The AnyLoc engine builder, and the script build_anyloc_engine() runs it with, when the build made the builder
+set(ANYLOC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../models/anyloc")
 if(EXISTS "${CUVSLAM_BUILD_DIR_PATH}/bin/anyloc_engine_builder")
-    if(NOT EXISTS "${ANYLOC_PACKAGE_DIR}/build_anyloc_engine.py")
-        message(FATAL_ERROR
-            "${ANYLOC_PACKAGE_DIR} not found; configure the cuVSLAM build in ${CUVSLAM_BUILD_DIR_PATH} again.")
-    endif()
-    install(PROGRAMS "${CUVSLAM_BUILD_DIR_PATH}/bin/anyloc_engine_builder" DESTINATION cuvslam/anyloc)
+    install(PROGRAMS "${CUVSLAM_BUILD_DIR_PATH}/bin/anyloc_engine_builder" "${ANYLOC_DIR}/build_anyloc_engine.sh"
+            DESTINATION cuvslam/anyloc)
     # The build's RPATH would outrank the LD_LIBRARY_PATH that build_anyloc_engine() sets
     install(CODE "file(RPATH_REMOVE FILE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/cuvslam/anyloc/anyloc_engine_builder\")")
-    install(DIRECTORY "${ANYLOC_PACKAGE_DIR}/" DESTINATION cuvslam/anyloc)
+    install(FILES "${ANYLOC_DIR}/requirements.txt" DESTINATION cuvslam/anyloc)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../test_data/sof/left.png" DESTINATION cuvslam/anyloc
+            RENAME reference_image.png)
+    install(FILES "${ANYLOC_DIR}/anyloc_export/__init__.py" "${ANYLOC_DIR}/anyloc_export/dinov2_value_facet.py"
+                  "${ANYLOC_DIR}/anyloc_export/export_dinov2_onnx.py"
+            DESTINATION cuvslam/anyloc/anyloc_export)
 endif()
 
 # The C++ build's notices plus nanobind and its bundled tsl::robin_map, both compiled into _cuvslam (NB_STATIC)
