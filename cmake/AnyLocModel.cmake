@@ -32,8 +32,9 @@ set(CUVSLAM_ANYLOC_ONNX "${CMAKE_BINARY_DIR}/anyloc/${_anyloc_name}.onnx")
 set(CUVSLAM_ANYLOC_REFERENCE_INPUT "${CMAKE_BINARY_DIR}/anyloc/${_anyloc_name}_reference_input.npy")
 set(CUVSLAM_ANYLOC_REFERENCE_OUTPUT "${CMAKE_BINARY_DIR}/anyloc/${_anyloc_name}_reference_output.npy")
 
-# An engine only loads in the TensorRT version that built it, so its name records it.
-if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+# An engine only runs on the GPU and loads in the TensorRT version that built it, so it is built on the target, never
+# when cross compiling, even with an emulator, and its name records the TensorRT version.
+if(CMAKE_CROSSCOMPILING)
     message(WARNING "Cross compiling, so the AnyLoc TensorRT engine cannot be built here. Build it on the target "
                     "with models/anyloc/build_anyloc_engine.sh.")
 else()

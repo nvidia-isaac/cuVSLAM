@@ -15,16 +15,17 @@
 
 # Build the AnyLoc TensorRT engine for this GPU and TensorRT from the pinned DINOv2 model; see README.md.
 #
-# Usage: build_anyloc_engine.sh <anyloc_engine_builder> <engine> [<work folder>]
+# Usage: build_anyloc_engine.sh <anyloc_engine_builder> <reference image> <engine> [<work folder>]
 #
-# Without a work folder only the engine is kept. A work folder keeps the downloads, the export venv, the ONNX model
-# and its reference arrays, and a rerun reuses the downloads and the venv. Needs curl and uv. The CMake build sets
-# ANYLOC_LAYER, ANYLOC_INPUT_SIZE and ANYLOC_REFERENCE_IMAGE.
+# The reference image is test_data/sof/left.png in the source tree, reference_image.png next to this script in the
+# packages. Without a work folder only the engine is kept. A work folder keeps the downloads, the export venv, the ONNX
+# model and its reference arrays, and a rerun reuses the downloads and the venv. Needs curl, flock and uv. The CMake
+# build sets ANYLOC_LAYER and ANYLOC_INPUT_SIZE.
 
 set -euo pipefail
 
-if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-  echo "Usage: $0 <anyloc_engine_builder> <engine> [<work folder>]" >&2
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+  echo "Usage: $0 <anyloc_engine_builder> <reference image> <engine> [<work folder>]" >&2
   exit 2
 fi
 if ! command -v uv > /dev/null; then
@@ -32,15 +33,18 @@ if ! command -v uv > /dev/null; then
   exit 1
 fi
 
-builder=$(realpath "$1")
-engine=$(realpath -m "$2")
+builder=$(realpath -e "$1")
+image=$(realpath -e "$2")
+engine=$(realpath -m "$3")
 here=$(dirname "$(realpath "$0")")
 layer=${ANYLOC_LAYER:-9}
 size=${ANYLOC_INPUT_SIZE:-322}
-image=${ANYLOC_REFERENCE_IMAGE:-$here/reference_image.png}
-if [ "$#" -eq 3 ]; then
-  work=$(realpath -m "$3")
+if [ "$#" -eq 4 ]; then
+  work=$(realpath -m "$4")
   mkdir -p "$work"
+  # One run at a time per work folder: a run deletes and rewrites what another reads.
+  exec 9> "$work/.lock"
+  flock 9
 else
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT

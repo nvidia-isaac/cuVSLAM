@@ -557,13 +557,13 @@ class TestBuildAnyLocEngineArguments(unittest.TestCase):
     def test_runs_the_packaged_script_with_the_packaged_builder(self):
         command, env = self.run_script(pathlib.Path("/tmp/anyloc.engine"))
         self.assertEqual(command, ["bash", os.path.join(PACKAGED_ANYLOC, "build_anyloc_engine.sh"),
-                                   os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"), "/tmp/anyloc.engine"])
+                                   os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"),
+                                   os.path.join(PACKAGED_ANYLOC, "reference_image.png"), "/tmp/anyloc.engine"])
         self.assertEqual(env["PATH"].split(os.pathsep)[0], os.path.dirname(sys.executable))
 
     def test_passes_the_work_folder_to_keep(self):
         command, _ = self.run_script("anyloc.engine", pathlib.Path("/data/anyloc"))
-        self.assertEqual(command[2:], [os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"), "anyloc.engine",
-                                       "/data/anyloc"])
+        self.assertEqual(command[4:], ["anyloc.engine", "/data/anyloc"])
 
 
 @unittest.skipUnless(os.path.isdir(KITTI_07_DIR), f"needs real imagery at {KITTI_07_DIR}")

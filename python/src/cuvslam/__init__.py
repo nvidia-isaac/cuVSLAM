@@ -112,7 +112,7 @@ def build_anyloc_engine(engine_path, work_dir=None):
     """
     anyloc = os.path.join(os.path.dirname(__file__), 'anyloc')
     command = ['bash', os.path.join(anyloc, 'build_anyloc_engine.sh'), os.path.join(anyloc, 'anyloc_engine_builder'),
-               os.fspath(engine_path)]
+               os.path.join(anyloc, 'reference_image.png'), os.fspath(engine_path)]
     if work_dir is not None:
         command.append(os.fspath(work_dir))
     env = dict(os.environ)

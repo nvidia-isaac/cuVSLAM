@@ -8,13 +8,14 @@ the engine is for.
 ## Building it
 
 ```bash
-models/anyloc/build_anyloc_engine.sh <anyloc_engine_builder> <engine> [<work folder>]
+models/anyloc/build_anyloc_engine.sh <anyloc_engine_builder> test_data/sof/left.png <engine> [<work folder>]
 ```
 
 downloads the pinned DINOv2 source and checkpoint, exports the model in a uv venv (step 1), and builds the engine with
-`anyloc_engine_builder` (step 2). It needs curl and [uv](https://docs.astral.sh/uv/), which also installs a Python
+`anyloc_engine_builder` (step 2), checked on the reference image. It needs curl and [uv](https://docs.astral.sh/uv/), which also installs a Python
 3.10 to 3.12 if the machine has none. Without a work folder only the engine is kept; a work folder keeps the downloads,
-the venv, the ONNX model and its reference arrays, and a rerun downloads nothing.
+the venv, the ONNX model and its reference arrays, and a rerun downloads nothing. Runs that share a work folder take
+turns.
 
 Unless configured with `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF` (see Options), the default build target `anyloc_engine`
 runs it with the build tree's `anyloc/` as the work folder, and writes
@@ -93,7 +94,8 @@ To run AnyLoc on another machine, build the engine there. The packages ship `any
 package:
 
 ```bash
-share/cuvslam/anyloc/build_anyloc_engine.sh bin/anyloc_engine_builder anyloc.engine
+share/cuvslam/anyloc/build_anyloc_engine.sh bin/anyloc_engine_builder share/cuvslam/anyloc/reference_image.png \
+    anyloc.engine
 ```
 
 The Python wheel runs its copy with `cuvslam.build_anyloc_engine("anyloc.engine")`. The builder needs TensorRT's ONNX

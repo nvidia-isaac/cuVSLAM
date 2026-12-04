@@ -30,10 +30,9 @@ if(CUVSLAM_ANYLOC_ENGINE)
     add_custom_command(
         OUTPUT ${CUVSLAM_ANYLOC_ENGINE} ${CUVSLAM_ANYLOC_ONNX} ${CUVSLAM_ANYLOC_REFERENCE_INPUT}
                ${CUVSLAM_ANYLOC_REFERENCE_OUTPUT}
-        COMMAND ${CMAKE_COMMAND} -E env ANYLOC_LAYER=${CUVSLAM_ANYLOC_LAYER}
-                ANYLOC_INPUT_SIZE=${CUVSLAM_ANYLOC_INPUT_SIZE} ANYLOC_REFERENCE_IMAGE=${_reference_image}
+        COMMAND ${CMAKE_COMMAND} -E env ANYLOC_LAYER=${CUVSLAM_ANYLOC_LAYER} ANYLOC_INPUT_SIZE=${CUVSLAM_ANYLOC_INPUT_SIZE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/build_anyloc_engine.sh $<TARGET_FILE:anyloc_engine_builder>
-                ${CUVSLAM_ANYLOC_ENGINE} ${CMAKE_BINARY_DIR}/anyloc
+                ${_reference_image} ${CUVSLAM_ANYLOC_ENGINE} ${CMAKE_BINARY_DIR}/anyloc
         DEPENDS build_anyloc_engine.sh requirements.txt anyloc_export/__init__.py anyloc_export/export_dinov2_onnx.py
                 anyloc_export/dinov2_value_facet.py anyloc_engine_builder ${_reference_image}
         COMMENT "AnyLoc: exporting the model and building the TensorRT engine ${CUVSLAM_ANYLOC_ENGINE}"
