@@ -44,7 +44,8 @@ CI scripts (`scripts/`):
 - `package_cpp_dist.sh` - creates and validates the curated, versioned C++ SDK archive used by Actions and Releases.
 - `verify_pycuvslam_wheel_in_docker.sh` - host wrapper: runs `verify_pycuvslam_wheel.sh` on the built wheels in the product image.
 - `verify_pycuvslam_wheel.sh` - in container, as the caller: checks each built wheel: PyPI metadata, abi3, install and import per Python tag with the image's TensorRT hidden, and the version provenance below; then runs `TestBuildAnyLocEngine` against the installed abi3 wheel with the TensorRT of its `tensorrt` extra (Orin: JetPack's).
-- `Dockerfile` / `build_cuvslam_in_docker.sh` - product build image and wrapper; preserve Git/LFS metadata used by
+- `Dockerfile` / `build_cuvslam_image.sh` / `build_cuvslam_in_docker.sh` - product build image, its standalone
+  builder (lets CI build the image before other disk-heavy work), and the build wrapper; preserve Git/LFS metadata used by
   `get_version()`.
 
 Dataset tooling: `tools/python_tools/cuvslam_tools/dataset_preparation/<name>/` (`prepare.py`, plus `download_<name>.sh` where `curl` resume and checksum behaviour is needed), `tools/cuvslam_app/` (eval runner and `edex_reader.py`).
