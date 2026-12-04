@@ -21,15 +21,21 @@ per-frame translation diffs to a CSV file.
 
 Columns: frame_id, timestamp_ns, translation_diff_m
 
-Run standalone:
+Usage:
     python3 vo_pose_diff_recorder.py --output /path/to/vo_pose_diff.txt
 
 Or launched from a launch file via ExecuteProcess.
+
+Arguments: --output selects a CSV path; otherwise create a unique temporary CSV.
+Output: CSV columns above and a log with the output path.
+Exit codes: 0 on normal interruption, 1 on an unhandled ROS or filesystem failure,
+    2 on invalid CLI arguments.
 """
 
 import argparse
 import math
 import sys
+import tempfile
 
 import rclpy
 from rclpy.node import Node
@@ -38,16 +44,19 @@ from geometry_msgs.msg import PoseStamped
 
 class VoPoseDiffRecorder(Node):
 
-    def __init__(self, output_path: str) -> None:
+    def __init__(self, output_path: str | None) -> None:
         super().__init__('vo_pose_diff_recorder')
 
-        self._output_path = output_path
         self._prev_pos = None
         self._prev_ts_ns = None
         self._frame_id = 0
         self._bag_start_ns = None
 
-        self._file = open(output_path, 'w')
+        self._file = (
+            open(output_path, 'w') if output_path is not None else
+            tempfile.NamedTemporaryFile(mode='w', prefix='cuvslam-vo-pose-', suffix='.csv', delete=False)
+        )
+        self._output_path = self._file.name
         self._file.write('frame_id,timestamp_ns,translation_diff_m\n')
         self._file.flush()
 
@@ -57,7 +66,7 @@ class VoPoseDiffRecorder(Node):
             self._callback,
             10,
         )
-        self.get_logger().info(f'Recording vo_pose diffs to {output_path}')
+        self.get_logger().info(f'Recording vo_pose diffs to {self._output_path}')
 
     def _callback(self, msg: PoseStamped) -> None:
         ts_ns = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
@@ -94,8 +103,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         '--output',
-        default='/tmp/vo_pose_diff.txt',
-        help='Output CSV file path',
+        help='Output CSV file path (default: a unique temporary file, logged at startup)',
     )
     # Strip ROS2 args before argparse sees them
     args, _ = parser.parse_known_args()
