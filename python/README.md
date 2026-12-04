@@ -19,13 +19,14 @@ Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10. The rest of
 separately, or on x86_64 and Jetson Thor with the `tensorrt` extra. Then build the AnyLoc engine for your GPU once:
 
 ```bash
-pip install "cuvslam-cu12[cuda,tensorrt]" uv
+pip install "cuvslam-cu12[cuda,tensorrt]"
 python3 -c 'import cuvslam; cuvslam.build_anyloc_engine("anyloc.engine")'
 ```
 
-`build_anyloc_engine` downloads the DINOv2 model and exports it with [uv](https://docs.astral.sh/uv/), so it needs
-network access, curl and uv. See [models/anyloc](https://github.com/nvidia-isaac/cuVSLAM/blob/main/models/anyloc/README.md)
-for building the engine without network access.
+`build_anyloc_engine` downloads the DINOv2 model and exports it with [uv](https://docs.astral.sh/uv/), which the
+package depends on, so it needs network access and curl. See
+[models/anyloc](https://github.com/nvidia-isaac/cuVSLAM/blob/main/models/anyloc/README.md) for building the engine
+without network access.
 
 Supported platforms, Jetson notes and source builds are described in the
 [cuVSLAM README](https://github.com/nvidia-isaac/cuVSLAM#install-pycuvslam).

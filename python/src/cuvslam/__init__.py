@@ -19,7 +19,6 @@ import ctypes
 import importlib.util
 import os
 import subprocess
-import sys
 import warnings
 from importlib import metadata as _metadata
 
@@ -98,9 +97,9 @@ from . import utils
 def build_anyloc_engine(engine_path, work_dir=None):
     """Build the AnyLoc TensorRT engine for this GPU and TensorRT, from the DINOv2 model it downloads.
 
-    Runs the ``build_anyloc_engine.sh`` this package ships, which needs network access, curl and uv
-    (https://docs.astral.sh/uv/): it downloads the pinned DINOv2 model, exports it to ONNX in a uv venv, and builds
-    the engine with this package's builder, which checks it against the export's fp32 descriptors.
+    Runs the ``build_anyloc_engine.sh`` this package ships, which needs network access and curl: it downloads the
+    pinned DINOv2 model, exports it to ONNX in a venv that uv, a dependency of this package, makes, and builds the
+    engine with this package's builder, which checks it against the export's fp32 descriptors.
 
     Args:
         engine_path: Where to write the engine.
@@ -115,9 +114,11 @@ def build_anyloc_engine(engine_path, work_dir=None):
                os.path.join(anyloc, 'reference_image.png'), os.fspath(engine_path)]
     if work_dir is not None:
         command.append(os.fspath(work_dir))
+    from uv import find_uv_bin
+
     env = dict(os.environ)
-    # Also the uv that pip installed next to this Python, in a venv that is not activated
-    env['PATH'] = os.pathsep.join(filter(None, [os.path.dirname(sys.executable), env.get('PATH')]))
+    # The uv this package depends on, wherever pip put it: not necessarily on PATH, as in a venv that is not activated
+    env['PATH'] = os.pathsep.join(filter(None, [os.path.dirname(find_uv_bin()), env.get('PATH')]))
     spec = importlib.util.find_spec('tensorrt_libs')
     if spec is not None:
         # The TensorRT of the [tensorrt] extra, which VPR runs with too

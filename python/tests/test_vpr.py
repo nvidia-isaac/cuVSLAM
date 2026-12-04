@@ -24,6 +24,7 @@ import unittest
 from unittest import mock
 
 import numpy as np
+import uv
 
 # Unit tests must not require the external Rerun Viewer, even in USE_RERUN builds.
 os.environ.setdefault("RERUN", "0")
@@ -559,7 +560,7 @@ class TestBuildAnyLocEngineArguments(unittest.TestCase):
         self.assertEqual(command, ["bash", os.path.join(PACKAGED_ANYLOC, "build_anyloc_engine.sh"),
                                    os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"),
                                    os.path.join(PACKAGED_ANYLOC, "reference_image.png"), "/tmp/anyloc.engine"])
-        self.assertEqual(env["PATH"].split(os.pathsep)[0], os.path.dirname(sys.executable))
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], os.path.dirname(uv.find_uv_bin()))
 
     def test_passes_the_work_folder_to_keep(self):
         command, _ = self.run_script("anyloc.engine", pathlib.Path("/data/anyloc"))

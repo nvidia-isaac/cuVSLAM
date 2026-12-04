@@ -98,7 +98,8 @@ share/cuvslam/anyloc/build_anyloc_engine.sh bin/anyloc_engine_builder share/cuvs
     anyloc.engine
 ```
 
-The Python wheel runs its copy with `cuvslam.build_anyloc_engine("anyloc.engine")`. The builder needs TensorRT's ONNX
+The Python wheel runs its copy with `cuvslam.build_anyloc_engine("anyloc.engine")`, and depends on uv for it. The
+builder needs TensorRT's ONNX
 parser (`libnvonnxparsers10`). Without a work folder the script needs about 1 GB of temporary space, in `TMPDIR`.
 
 Without network access, give the script a work folder that already holds the two downloads,

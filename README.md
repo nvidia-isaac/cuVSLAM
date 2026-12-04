@@ -183,8 +183,8 @@ combinations require an [installation from source](#install-from-source).
 Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
 the engine), not included in the wheels. The rest of cuVSLAM runs without it. Install it separately, or with the
 `tensorrt` extra (x86_64 and Jetson Thor). Then build the AnyLoc engine for your GPU once with
-`cuvslam.build_anyloc_engine(path)`. It downloads the DINOv2 model and exports it first, which takes network access,
-curl and [uv](https://docs.astral.sh/uv/) (`pip install uv`)
+`cuvslam.build_anyloc_engine(path)`. It downloads the DINOv2 model and exports it first, with the
+[uv](https://docs.astral.sh/uv/) the wheels depend on, which takes network access and curl
 ([models/anyloc](models/anyloc/README.md#an-engine-belongs-to-one-gpu-architecture-and-one-tensorrt)).
 
 Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS installation is required.
