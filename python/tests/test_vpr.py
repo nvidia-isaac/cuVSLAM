@@ -12,9 +12,12 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
+import ctypes.util
+import importlib.util
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,6 +48,10 @@ needs_anyloc = unittest.skipUnless(
     os.path.isfile(ANYLOC_ENGINE), "needs the AnyLoc engine in CUVSLAM_ANYLOC_ENGINE")
 needs_cuda = unittest.skipUnless(vslam.is_cuda_build(), "use_vpr needs use_gpu, which needs a CUDA build")
 PACKAGED_ANYLOC = os.path.join(os.path.dirname(vslam.__file__), "anyloc")
+PACKAGED_BUILDER = os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder")
+# cuvslam loads the TensorRT of the tensorrt extra by its path, the system's by name
+TENSORRT_WHEEL = importlib.util.find_spec("tensorrt_libs") is not None
+needs_tensorrt = unittest.skipUnless(TENSORRT_WHEEL or ctypes.util.find_library("nvinfer"), "needs TensorRT")
 
 def make_rig():
     cameras = data.generate_stereo_camera(W, H, BASELINE)
@@ -388,6 +395,19 @@ class TestVprAnyLocConfig(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             vslam.VprVocabularyBuilder(settings)
 
+    @needs_cuda
+    def test_slam_rejects_a_file_that_is_no_engine(self):
+        # The error names TensorRT whether TensorRT rejects the file, is missing, as when TestVprWithoutTensorRt
+        # runs this, or was not built in
+        with tempfile.NamedTemporaryFile() as engine:
+            engine.write(b"not an engine")
+            engine.flush()
+            _, slam_cfg = make_configs(True)
+            slam_cfg.vpr_settings.model_path = engine.name
+            with self.assertRaises(RuntimeError) as caught:
+                vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
+        self.assertRegex(str(caught.exception), "(?i)tensorrt")
+
     @needs_anyloc
     def test_localization_without_a_guess_pose_needs_a_candidate(self):
         slam = vslam.Slam(make_rig()[0], [0, 1], make_configs(True)[1])
@@ -485,8 +505,47 @@ class TestVprVocabularyBuilder(unittest.TestCase):
         self.assertIn(self.path, str(caught.exception))
 
 
+@needs_cuda
+@unittest.skipIf(TENSORRT_WHEEL, "cuvslam loads the tensorrt extra's TensorRT by a path the library path can't hide")
+class TestVprWithoutTensorRt(unittest.TestCase):
+    """Only use_vpr needs TensorRT: these tests also pass in a process that cannot load it."""
+
+    def run_without_tensorrt(self, *args):
+        # An empty libnvinfer first on the library path, which the loader reads only at process start, stands in
+        # for a missing one, as in the C++ TensorRtLoaderDeathTest
+        with tempfile.TemporaryDirectory() as folder:
+            open(os.path.join(folder, "libnvinfer.so.10"), "wb").close()
+            path = os.pathsep.join(filter(None, [folder, os.environ.get("LD_LIBRARY_PATH")]))
+            return subprocess.run(
+                [sys.executable, *args],
+                cwd=os.path.dirname(os.path.abspath(__file__)),
+                env=dict(os.environ, LD_LIBRARY_PATH=path),
+                capture_output=True, text=True, check=False)
+
+    def test_slam_runs_and_use_vpr_names_tensorrt(self):
+        hidden = self.run_without_tensorrt("-c", "import ctypes; ctypes.CDLL('libnvinfer.so.10')")
+        self.assertNotEqual(hidden.returncode, 0, "the empty libnvinfer did not hide TensorRT")
+        module = os.path.splitext(os.path.basename(__file__))[0]  # __name__ is "__main__" when run directly
+        result = self.run_without_tensorrt(
+            "-m", "unittest", "test_map.TestMap.test_map", f"{module}.TestVprOff",
+            f"{module}.TestVprAnyLocConfig.test_slam_rejects_a_file_that_is_no_engine")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+@unittest.skipUnless(os.path.isfile(PACKAGED_BUILDER), "needs the AnyLoc builder of a TensorRT build")
+@needs_tensorrt
 class TestBuildAnyLocEngine(unittest.TestCase):
-    """build_anyloc_engine() runs the packaged script, which the wheel check runs for real (it downloads ~300 MB)."""
+    """Downloads and exports the DINOv2 model, about 300 MB; the wheel check runs it against the installed wheel."""
+
+    def test_the_packaged_builder_makes_an_engine_vpr_runs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            engine = os.path.join(folder, "anyloc.engine")
+            vslam.build_anyloc_engine(engine)
+            vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=engine)).add_image(noise_images(0)[0])
+
+
+class TestBuildAnyLocEngineArguments(unittest.TestCase):
+    """What build_anyloc_engine() runs the packaged script with, without running it."""
 
     def run_script(self, *args):
         with mock.patch("subprocess.run") as run:
