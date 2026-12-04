@@ -16,6 +16,7 @@ set(SOURCES
         gyro_bias_nec_test.cpp
         imu_pnp_test.cpp
         imu_sba_test.cpp
+        inertial_optimization_test.cpp
         opengv_eigensolver_test.cpp
         )
 set(LIBS
