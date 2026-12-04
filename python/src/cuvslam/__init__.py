@@ -94,19 +94,37 @@ from . import _cuvslam as _core
 from . import utils
 
 
-def build_anyloc_engine(engine_path):
-    """Build the AnyLoc TensorRT engine for this GPU and TensorRT with the builder and model this package ships."""
+def build_anyloc_engine(engine_path, work_dir=None):
+    """Build the AnyLoc TensorRT engine for this GPU and TensorRT, from the DINOv2 model it downloads.
+
+    Runs the ``build_anyloc_engine.sh`` this package ships, which needs network access and curl: it downloads the
+    pinned DINOv2 model, exports it to ONNX in a venv that uv, a dependency of this package, makes, and builds the
+    engine with this package's builder, which checks it against the export's fp32 descriptors.
+
+    Args:
+        engine_path: Where to write the engine.
+        work_dir: Where to keep the downloads, the venv, the ONNX model and its reference arrays, so that another
+            call downloads nothing; without it, only the engine is kept.
+
+    Raises:
+        subprocess.CalledProcessError: If the engine was not built; the script prints why.
+    """
     anyloc = os.path.join(os.path.dirname(__file__), 'anyloc')
-    model = os.path.join(anyloc, 'anyloc_vits14_l9_value_322')
+    command = ['bash', os.path.join(anyloc, 'build_anyloc_engine.sh'), os.path.join(anyloc, 'anyloc_engine_builder'),
+               os.path.join(anyloc, 'reference_image.png'), os.fspath(engine_path)]
+    if work_dir is not None:
+        command.append(os.fspath(work_dir))
+    from uv import find_uv_bin
+
     env = dict(os.environ)
+    # The uv this package depends on, wherever pip put it: not necessarily on PATH, as in a venv that is not activated
+    env['PATH'] = os.pathsep.join(filter(None, [os.path.dirname(find_uv_bin()), env.get('PATH')]))
     spec = importlib.util.find_spec('tensorrt_libs')
     if spec is not None:
         # The TensorRT of the [tensorrt] extra, which VPR runs with too
         env['LD_LIBRARY_PATH'] = os.pathsep.join(
             [*(spec.submodule_search_locations or []), *filter(None, [env.get('LD_LIBRARY_PATH')])])
-    subprocess.run([os.path.join(anyloc, 'anyloc_engine_builder'), f'--onnx={model}.onnx', f'--engine={engine_path}',
-                    f'--reference_input={model}_reference_input.npy',
-                    f'--reference_output={model}_reference_output.npy'], check=True, env=env)
+    subprocess.run(command, check=True, env=env)
 
 
 # # Explicit exports for better IntelliSense
