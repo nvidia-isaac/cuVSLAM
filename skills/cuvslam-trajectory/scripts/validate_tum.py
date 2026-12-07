@@ -14,7 +14,13 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
-"""Validate a trajectory in TUM ``timestamp tx ty tz qx qy qz qw`` format."""
+"""Validate a TUM trajectory and print its statistics.
+
+Usage: python3 validate_tum.py TRAJECTORY [--expected-rows N]
+Arguments: --min-coverage, --quaternion-tolerance, and --allow-static control checks.
+Output: JSON statistics on stdout on success; validation errors on stderr.
+Exit codes: 0 valid, 1 validation failure, 2 invalid CLI arguments.
+"""
 
 from __future__ import annotations
 

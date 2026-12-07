@@ -68,7 +68,13 @@ Usage — add to your launch file
 Then remap the SLAM node's image subscriptions:
     ('visual_slam/image_0', '/camera/infra1/image_rect_raw_throttled'),
     ('visual_slam/image_1', '/camera/infra2/image_rect_raw_throttled'),
+Arguments: ROS parameters listed above; target_hz must be positive and finite.
+Output: stereo images published on the selected output ROS topics.
+Exit codes: 0 on normal interruption, 1 on invalid rates or ROS failures.
+
 """
+import math
+
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -94,6 +100,9 @@ class StereoThrottle(Node):
         input_right  = self.get_parameter('input_right').value
         output_left  = self.get_parameter('output_left').value  or f'{input_left}_throttled'
         output_right = self.get_parameter('output_right').value or f'{input_right}_throttled'
+
+        if not math.isfinite(target_hz) or target_hz <= 0:
+            raise ValueError('target_hz must be finite and greater than zero')
 
         if target_hz < 60.0:
             self.get_logger().warn(

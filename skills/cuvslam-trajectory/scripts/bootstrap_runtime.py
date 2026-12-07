@@ -14,22 +14,29 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
-"""Create a replay venv with a matching released cuVSLAM wheel and cuvslam-tools."""
+"""Create a replay venv with a matching released cuVSLAM wheel and cuvslam-tools.
+
+Usage: python3 bootstrap_runtime.py --repo PATH [--cuda-major 12|13] [--dry-run]
+Arguments: --venv overrides the environment, --wheel supplies a local wheel,
+    --check probes an existing environment without installing.
+Output: runtime selection JSON and readiness messages on stdout; errors on stderr.
+Exit codes: 0 on success, 1 on selection/install failure, 2 on invalid CLI arguments.
+"""
 
 from __future__ import annotations
 
 import argparse
 import ctypes.util
+import http.client
 import json
 import os
 import platform
 import re
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote, urlsplit
 
 
 def _run(command: list[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
@@ -128,16 +135,24 @@ def _runtime_spec(repo: Path, cuda_major: int | None = None) -> dict[str, Any]:
 
 
 def _release_asset(spec: dict[str, Any]) -> tuple[str, str]:
-    api_url = f"https://api.github.com/repos/nvidia-isaac/cuVSLAM/releases/tags/{spec['tag']}"
-    request = urllib.request.Request(
-        api_url,
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "cuvslam-trajectory-skill"},
-    )
+    # Fixed HTTPS origin, no redirects, no credentials or dataset content sent.
+    connection = http.client.HTTPSConnection("api.github.com", timeout=30)
+    release_path = "/repos/nvidia-isaac/cuVSLAM/releases/tags/" + quote(spec["tag"], safe="")
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            release = json.load(response)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        connection.request(
+            "GET", release_path,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "cuvslam-trajectory-skill"},
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"cuVSLAM release metadata returned HTTP {response.status}")
+        release = json.load(response)
+        if not isinstance(release, dict) or not isinstance(release.get("assets"), list):
+            raise RuntimeError("cuVSLAM release metadata must contain an assets list")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
         raise RuntimeError(f"could not read cuVSLAM release metadata: {exc}") from exc
+    finally:
+        connection.close()
 
     host_platform = re.fullmatch(r"manylinux_(\d+)_(\d+)", spec["platform_tag"])
     if host_platform is None:
@@ -173,6 +188,17 @@ def _release_asset(spec: dict[str, Any]) -> tuple[str, str]:
             f"found {len(matches)}. Available wheels: {available or 'none'}"
         )
     _, name, url = matches[0]
+    parsed_url = urlsplit(url)
+    expected_path = f"/nvidia-isaac/cuVSLAM/releases/download/{spec['tag']}/{name}"
+    if (
+        parsed_url.scheme != "https"
+        or parsed_url.netloc != "github.com"
+        or Path(name).name != name
+        or unquote(parsed_url.path) != expected_path
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
+        raise RuntimeError("wheel asset must be an HTTPS download from the official cuVSLAM release")
     return name, url
 
 
