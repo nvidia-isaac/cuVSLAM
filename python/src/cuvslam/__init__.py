@@ -104,7 +104,8 @@ def build_anyloc_engine(engine_path, work_dir=None):
     Args:
         engine_path: Where to write the engine.
         work_dir: Where to keep the downloads, the venv, the ONNX model and its reference arrays, so that another
-            call downloads nothing; without it, only the engine is kept.
+            call downloads nothing; without it, only the engine is kept. The script runs the venv's Python, so it has
+            to be a folder only you can write to.
 
     Raises:
         subprocess.CalledProcessError: If the engine was not built; the script prints why.

@@ -15,7 +15,7 @@ downloads the pinned DINOv2 source and checkpoint, exports the model in a uv ven
 `anyloc_engine_builder` (step 2), checked on the reference image. It needs curl and [uv](https://docs.astral.sh/uv/), which also installs a Python
 3.10 to 3.12 if the machine has none. Without a work folder only the engine is kept; a work folder keeps the downloads,
 the venv, the ONNX model and its reference arrays, and a rerun downloads nothing. Runs that share a work folder take
-turns.
+turns. The script runs the Python of the venv it keeps there, so use a work folder only you can write to.
 
 Unless configured with `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF` (see Options), the default build target `anyloc_engine`
 runs it with the build tree's `anyloc/` as the work folder, and writes
@@ -104,7 +104,8 @@ parser (`libnvonnxparsers10`). Without a work folder the script needs about 1 GB
 
 Without network access, give the script a work folder that already holds the two downloads,
 `dinov2-<commit>.tar.gz` and `dinov2_vits14_pretrain.pth`, and have uv install the Python packages from its cache
-(`UV_OFFLINE=1`) or from a folder of wheels (`UV_FIND_LINKS`).
+(`UV_OFFLINE=1`) or from a folder of wheels (`UV_FIND_LINKS`). The machine also needs a Python 3.10 to 3.12, installed
+or in uv's cache, since uv cannot download one offline.
 
 ## Options
 

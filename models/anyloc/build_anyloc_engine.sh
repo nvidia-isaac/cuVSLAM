@@ -19,8 +19,9 @@
 #
 # The reference image is test_data/sof/left.png in the source tree, reference_image.png next to this script in the
 # packages. Without a work folder only the engine is kept. A work folder keeps the downloads, the export venv, the ONNX
-# model and its reference arrays, and a rerun reuses the downloads and the venv. Needs curl, flock and uv. The CMake
-# build sets ANYLOC_LAYER and ANYLOC_INPUT_SIZE.
+# model and its reference arrays, and a rerun reuses the downloads and the venv; as the script runs that venv's Python,
+# the work folder must be one only you can write to. Needs curl, flock and uv. The CMake build sets ANYLOC_LAYER and
+# ANYLOC_INPUT_SIZE.
 
 set -euo pipefail
 
@@ -35,7 +36,8 @@ fi
 
 builder=$(realpath -e "$1")
 image=$(realpath -e "$2")
-engine=$(realpath -m "$3")
+# As given: the builder renames the engine over this path, which replaces a symlink there rather than its target.
+engine=$3
 here=$(dirname "$(realpath "$0")")
 layer=${ANYLOC_LAYER:-9}
 size=${ANYLOC_INPUT_SIZE:-322}
