@@ -10,7 +10,9 @@ pose is not sufficiently accurate. For installation or build issues, see
 
 **cuVSLAM is not tunable — it works out of the box.** All internal algorithms use carefully engineered defaults or
 adapt automatically to the environment and motion profile. No internal parameter tuning is required or expected.
-When tracking is inaccurate, the root cause is almost always in the inputs, not the algorithm parameters:
+When tracking is inaccurate, the root cause is almost always in the inputs, not the algorithm parameters. First find
+out which pose is wrong: the odometry pose or the SLAM pose
+([Odometry, SLAM, and Tracker](README.md#odometry-slam-and-tracker)):
 
 1. Accurate intrinsic calibration.
 2. Accurate extrinsic calibration for stereo or multi-camera setups.
@@ -18,7 +20,7 @@ When tracking is inaccurate, the root cause is almost always in the inputs, not 
 4. Sharp images with low noise.
 5. Scenes that include large, rigid, textured objects.
 6. Avoidance of scenes with strong repetitive patterns or structures.
-7. Correct sensor configuration (tracking mode, rig description).
+7. Correct sensor configuration (odometry mode, rig description).
 8. Correct coordinate frames for input and output poses.
 9. Sequential frames with small time/pose deltas (no dropped or missing frames).
 

@@ -3,7 +3,7 @@
 ## Questions
 
 The smoke dataset covers wheel selection, RGB-D plus IMU mode selection, source-binding installation,
-and offline SLAM configuration. Two negative cases distinguish trajectory export and existing tracking failures.
+offline SLAM configuration, an ambiguous "tracking" request, and a mapping request that implies SLAM. Two negative cases distinguish trajectory export and existing tracking failures.
 Cases include explicit invocation, implicit requests, and an existing workspace scenario.
 
 ## Behaviors
@@ -12,6 +12,7 @@ Cases include explicit invocation, implicit requests, and an existing workspace 
 - Choose Multisensor for one RGB-D camera plus IMU, including its cuNLS and pinhole constraints.
 - Reuse provided paths and explain the binding reinstall required after a C++ rebuild.
 - Keep the offline Tracker mode and synchronization flags consistent; require a localization pose hint.
+- Ask odometry vs SLAM when "tracking" is ambiguous; pick SLAM without asking when the user needs a map.
 - Respect explanation-only prompts and avoid unnecessary downloads, builds, or installations.
 - Stay inactive for the two negative cases; sibling skills need not be installed for these cases to pass.
 

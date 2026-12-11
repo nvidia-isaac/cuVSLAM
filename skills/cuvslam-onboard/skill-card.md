@@ -1,5 +1,5 @@
 ## Description: <br>
-Set up NVIDIA cuVSLAM or PyCuVSLAM from wheels, source, or Docker; choose a tracking mode; run dataset examples, live cameras, or SLAM mapping and localization, including global localization without a pose hint. <br>
+Set up NVIDIA cuVSLAM or PyCuVSLAM from wheels, source, or Docker; choose odometry, SLAM, or both, and an odometry mode; run dataset examples, live cameras, or SLAM mapping and localization, including global localization without a pose hint. <br>
 
 This skill is ready for commercial/non-commercial use. <br>
 
@@ -9,7 +9,7 @@ NVIDIA <br>
 ### License/Terms of Use: <br>
 NVIDIA Community License <br>
 ## Use Case: <br>
-Developers and engineers use this skill for first-time installation and example setup of NVIDIA cuVSLAM/PyCuVSLAM: installing wheels or building from source or Docker, selecting a tracking mode, and running dataset, live-camera, and SLAM mapping/localization examples. <br>
+Developers and engineers use this skill for first-time installation and example setup of NVIDIA cuVSLAM/PyCuVSLAM: installing wheels or building from source or Docker, choosing odometry, SLAM, or both, selecting an odometry mode, and running dataset, live-camera, and SLAM mapping/localization examples. <br>
 
 ### Deployment Geography for Use: <br>
 Global <br>

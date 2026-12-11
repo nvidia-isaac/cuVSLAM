@@ -3,7 +3,7 @@
 ## Questions
 
 The smoke dataset covers valid TUM validation, rejection of duplicate timestamps, headless EDEX inspection,
-and a ROS-bag request missing its mapping. Negative cases distinguish live-camera setup and tracking diagnosis.
+a ROS-bag request missing its mapping, and a SLAM-trajectory request the replay script cannot serve. Negative cases distinguish live-camera setup and tracking diagnosis.
 
 ## Behaviors
 
@@ -12,6 +12,7 @@ and a ROS-bag request missing its mapping. Negative cases distinguish live-camer
 - Reject the duplicate timestamp without repairing or overwriting the supplied file.
 - Run `replay_dataset.py --inspect` for metadata-only input and do not claim it produced poses.
 - Resolve real ROS topic/frame/configuration information before conversion; never invent extrinsics.
+- State that replay exports the odometry trajectory; never present it as a SLAM trajectory.
 - Avoid runtime bootstrap for inspection and validation; these operations use only Python's standard library.
 - Stay inactive for live-camera setup and accuracy-diagnosis requests.
 

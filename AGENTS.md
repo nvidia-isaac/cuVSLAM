@@ -16,6 +16,13 @@ python3 -m unittest discover -v -s ./python/tests --locals
 ./build_release.sh --modules_test --api_test
 ```
 
+## Odometry vs SLAM: ask, don't assume
+
+When you run cuVSLAM for a user, write integration code, export a trajectory, or debug accuracy, the user chooses
+odometry, SLAM, or both. "Tracking", "tracker", "pose", and "trajectory" can mean any of them. Decide yourself only when
+the request clearly matches a use case in [Odometry, SLAM, and Tracker](README.md#odometry-slam-and-tracker), and say
+what you chose and why; otherwise ask. In your own output, write "odometry" or "SLAM", not "tracking".
+
 ## Design Concepts
 
 Before making code changes or designing new features, read **[DESIGN_CONCEPTS.md](DESIGN_CONCEPTS.md)**. It documents the architectural decisions that govern how cuVSLAM is structured.

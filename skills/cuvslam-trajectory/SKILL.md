@@ -29,11 +29,21 @@ Unless the user overrides them:
 - output format: TUM, `timestamp tx ty tz qx qy qz qw`;
 - filename: `trajectory.txt`;
 - output directory: the supplied dataset directory, or the parent of a supplied dataset file;
-- tracking mode: infer it from the data (`inertial` for EuRoC with IMU, `multicamera` for KITTI stereo, and from the
+- odometry mode: infer it from the data (`inertial` for EuRoC with IMU, `multicamera` for KITTI stereo, and from the
   rig/streams for EDEX).
 
 Treat any user-specified format, filename, location, sequence, mode, calibration, or ROS topic mapping as
 authoritative.
+
+## Odometry or SLAM trajectory
+
+Before replaying, ask whether the user needs the odometry or the SLAM trajectory, unless the request makes it clear
+(full rule: "Odometry vs SLAM" in `<cuvslam-repo>/AGENTS.md`). This script cannot export a SLAM trajectory, and no
+bundled tool writes one in TUM format: `cuvslam_tracker --use_slam true` (`<cuvslam-repo>/tools/python_tools`) writes
+KITTI benchmark rows without timestamps, and frames without a SLAM pose get an odometry or copied pose there. For TUM,
+run with `Tracker.Mode.OdometryWithSlamOffline`, `Odometry.Config(async_sba=False)`, and `Slam.Config(sync_mode=True)`,
+so SLAM has finished when the last `track()` returns, then write each pose from `slam.get_all_slam_poses()` as
+`timestamp tx ty tz qx qy qz qw`, with `timestamp_ns` converted to seconds.
 
 ## Replay command options
 
@@ -60,7 +70,8 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
 ## Required workflow
 
 1. Resolve the cuVSLAM repository and dataset paths. If the prompt does not identify one dataset and discovery finds
-   multiple plausible inputs, ask which one to use.
+   multiple plausible inputs, ask which one to use. If the user needs a SLAM trajectory, stop here and follow
+   [Odometry or SLAM trajectory](#odometry-or-slam-trajectory): replay would write odometry poses to the output path.
 2. Inspect without running:
 
    ```bash
@@ -100,8 +111,8 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
    ```
 
 5. Report success only after the replay command exits zero and validation prints `"valid": true`. State the absolute
-   output path, output format, poses written versus frames, tracking losses, and any deliberately excluded unmatched
-   inputs.
+   output path, output format, pose source, poses written versus frames, tracking losses, and any deliberately
+   excluded unmatched inputs.
 
 ## Invariants
 

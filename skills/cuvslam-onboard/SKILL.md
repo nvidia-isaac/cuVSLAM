@@ -1,8 +1,8 @@
 ---
 name: cuvslam-onboard
 description: >-
-  Set up NVIDIA cuVSLAM or PyCuVSLAM from wheels, source, or Docker; choose a tracking
-  mode; run dataset examples, live cameras, or SLAM mapping and localization, including
+  Set up NVIDIA cuVSLAM or PyCuVSLAM from wheels, source, or Docker; choose odometry,
+  SLAM, or both, and an odometry mode; run dataset examples, live cameras, or SLAM mapping and localization, including
   global localization without a pose hint.
   Use for first-time installation and example setup. Exporting a recorded dataset
   to a trajectory file belongs to cuvslam-trajectory; diagnosing an existing build
@@ -135,9 +135,10 @@ docker build -f docker/Dockerfile.realsense-cu13 -t pycuvslam:realsense-cu13 .
 
 Minimum drivers: CUDA 12 → driver ≥560, CUDA 13 → driver ≥580.
 
-## 4. Tracking Modes
+## 4. Odometry Modes
 
-cuVSLAM supports these visual tracking modes:
+First ask whether the user needs odometry, SLAM, or both, unless the request makes it clear (full rule: "Odometry vs
+SLAM" in the checkout's `AGENTS.md`). cuVSLAM supports these odometry modes:
 
 | Mode | Enum | Use case |
 |------|------|----------|
