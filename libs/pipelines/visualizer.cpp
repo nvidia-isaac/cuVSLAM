@@ -351,7 +351,7 @@ void logCameraPinhole(const camera::ICameraModel& camera_model, const std::strin
   const Vector2T res = camera_model.getResolution();
   const Vector2T focal = camera_model.getFocal();
   const Vector2T principal = camera_model.getPrincipal();
-  const rerun::datatypes::Mat3x3 image_from_camera(
+  const rerun::Mat3x3 image_from_camera(
       std::array<float, 9>{focal.x(), 0.f, 0.f, 0.f, focal.y(), 0.f, principal.x(), principal.y(), 1.f});
   auto& visualizer = visualizer::RerunVisualizer::getInstance();
   visualizer.getRecordingStream().log_static(entity_path, rerun::Pinhole(image_from_camera)
@@ -365,7 +365,7 @@ void logCameraPose(const Isometry3T& world_from_camera, const std::string& entit
   auto& visualizer = visualizer::RerunVisualizer::getInstance();
   visualizer.getRecordingStream().log(
       entity_path, rerun::Transform3D::from_translation_rotation(
-                       {t.x(), t.y(), t.z()}, rerun::datatypes::Quaternion::from_xyzw(q.x(), q.y(), q.z(), q.w())));
+                       {t.x(), t.y(), t.z()}, rerun::Quaternion::from_xyzw(q.x(), q.y(), q.z(), q.w())));
 }
 
 void logVector3D(const Vector3T& vec, const Vector3T& origin, const std::string& viewport_name, const Color& color,

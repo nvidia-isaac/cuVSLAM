@@ -62,7 +62,7 @@ void logCameraImages(const Metas& meta, const Sources& images, const std::vector
         viewport_names.at(cam_index),
         rerun::Image(static_cast<const uint8_t*>(image.data),
                      {static_cast<uint32_t>(meta_data.shape.width), static_cast<uint32_t>(meta_data.shape.height)},
-                     rerun::datatypes::ColorModel::L));
+                     rerun::ColorModel::L));
   }
 }
 

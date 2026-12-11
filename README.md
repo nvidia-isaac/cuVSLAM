@@ -344,7 +344,7 @@ nvidia-smi --query-gpu=compute_cap --format=csv,noheader   # e.g. 8.7 -> use 87
    ```bash
    python3 -m venv .venv
    source .venv/bin/activate
-   pip install rerun-sdk==0.33.1
+   pip install rerun-sdk==0.46.0
    ```
 2. Specify virtual env with `CUVSLAM_TOOLS_PYENV` environment variable
    (defaults to `.venv` in repository root).

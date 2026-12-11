@@ -95,8 +95,7 @@ void LogCamera0Image(const std::vector<Image>& images) {
     if (image.camera_index != 0 || image.is_gpu_mem || image.data_type != ImageData::DataType::UINT8) {
       continue;
     }
-    const auto color_model = image.encoding == ImageData::Encoding::RGB ? rerun::datatypes::ColorModel::RGB
-                                                                        : rerun::datatypes::ColorModel::L;
+    const auto color_model = image.encoding == ImageData::Encoding::RGB ? rerun::ColorModel::RGB : rerun::ColorModel::L;
     recording.log(pipelines::kCamera0ImageEntity,
                   rerun::Image(static_cast<const uint8_t*>(image.pixels),
                                {static_cast<uint32_t>(image.width), static_cast<uint32_t>(image.height)}, color_model));
