@@ -13,8 +13,8 @@
 # of the software or derivative works thereof, you agree to be bound by this License.
 
 # AnyLoc model paths; included before libs/, whose tests use them.
-# Defines, with CUVSLAM_BUILD_ANYLOC_ENGINE
-#   CUVSLAM_ANYLOC_ONNX              step 1 output, the ONNX model
+# Defines, with CUVSLAM_BUILD_ANYLOC_ENGINE, what models/anyloc/build_anyloc_engine.sh writes
+#   CUVSLAM_ANYLOC_ONNX              step 1 output, the ONNX model, named as the script names it in anyloc/
 #   CUVSLAM_ANYLOC_REFERENCE_INPUT   validation input of both steps, .npy
 #   CUVSLAM_ANYLOC_REFERENCE_OUTPUT  its fp32 AnyLoc descriptors, .npy
 #   CUVSLAM_ANYLOC_ENGINE            step 2 output, the TensorRT engine; empty when cross compiling
@@ -32,10 +32,11 @@ set(CUVSLAM_ANYLOC_ONNX "${CMAKE_BINARY_DIR}/anyloc/${_anyloc_name}.onnx")
 set(CUVSLAM_ANYLOC_REFERENCE_INPUT "${CMAKE_BINARY_DIR}/anyloc/${_anyloc_name}_reference_input.npy")
 set(CUVSLAM_ANYLOC_REFERENCE_OUTPUT "${CMAKE_BINARY_DIR}/anyloc/${_anyloc_name}_reference_output.npy")
 
-# An engine only loads in the TensorRT version that built it, so its name records it.
-if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
-    message(WARNING "Cross compiling, so the AnyLoc TensorRT engine cannot be built here and only its ONNX model "
-                    "is. Build the engine on the target with anyloc_engine_builder.")
+# An engine only runs on the GPU and loads in the TensorRT version that built it, so it is built on the target, never
+# when cross compiling, even with an emulator, and its name records the TensorRT version.
+if(CMAKE_CROSSCOMPILING)
+    message(WARNING "Cross compiling, so the AnyLoc TensorRT engine cannot be built here. Build it on the target "
+                    "with models/anyloc/build_anyloc_engine.sh.")
 else()
     set(CUVSLAM_ANYLOC_ENGINE "${EXECUTABLE_OUTPUT_PATH}/${_anyloc_name}_fp16_trt${TensorRT_VERSION}.engine")
     message(STATUS "AnyLoc TensorRT engine: ${CUVSLAM_ANYLOC_ENGINE}")
