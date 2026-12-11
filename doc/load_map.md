@@ -121,7 +121,8 @@ interrupting real-time processing.
 3. At some point the user calls `SaveMap` (possibly from another thread). The map is written to disk by the background
    path; `Track` is not blocked by that work.
 4. At some point the user calls `LocalizeInMap` with image(s), timestamp, and prior, if any. The background thread
-   matches the images to the on-disk map. On success it drops the current map and replaces it with the loaded one.
+   matches the images to the on-disk map. On success it replaces the current map with the loaded one (a session with
+   a map file flushes it first).
    After that, the first `GetPose` following the next `Track` reports a pose in the new map.
 
 **Camera moves during startup, then a map load is requested — what behavior do we support?**

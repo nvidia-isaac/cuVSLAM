@@ -17,6 +17,7 @@ cuVSLAM is the library by NVIDIA, providing various Visual Tracking Camera modes
 
 - [Tracking modes](#tracking-modes)
 - [Visual global localization](#visual-global-localization)
+- [Large-scale maps](#large-scale-maps)
 - [Using cuVSLAM](#using-cuvslam)
 - [Performance](#performance)
 - [Install PyCuVSLAM](#install-pycuvslam)
@@ -68,8 +69,8 @@ does this look like?" from a single image and no pose at all. That is what a **k
 switched on inside a map it has never localized in, or picked up mid-run and put down elsewhere, has no guess pose to
 search around.
 
-`Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, written into the SLAM
-map when it is saved. A match names a node rather than a stored pose, so the pose it reports follows loop closures and
+`Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, saved with the SLAM
+map. A match names a node rather than a stored pose, so the pose it reports follows loop closures and
 pose graph optimization instead of being the drifted one that was current when the frame was mapped. Resolving a
 kidnapping is `LocalizeInMap`'s job: called without a guess pose, it takes candidate places from the saved map's place
 recognition map and verifies them against that map's landmarks, instead of searching a grid around a guess the robot
@@ -102,6 +103,14 @@ C++, explains how it closes loops, and how to evaluate it with `cuvslam_vpr_repo
 ([models/anyloc](models/anyloc/README.md)). From the command line, `cuvslam_tracker --use_slam true --use_vpr true`
 maps with place recognition, `cuvslam_vpr_vocabulary` fits a vocabulary, and `cuvslam_vpr_reporter` measures
 recognition ([tools/python_tools](tools/python_tools/README.md#visual-place-recognition)).
+
+# Large-scale maps
+
+By default `Slam` keeps its map in memory, and `SaveMap` writes a copy to a folder. With `Slam::Config::map_path`
+(Python: `Slam.Config.map_path`) the session maps into an LMDB map file in the folder it names instead, written by
+`FlushMap`, and a later session continues the same map with `LocalizeInMap(..., attach)`. A loaded map stays on disk,
+and the session reads its landmarks as it needs them. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it
+works, how to use it, and its limits.
 
 # Using cuVSLAM
 
