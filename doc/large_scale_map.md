@@ -1,15 +1,16 @@
 # cuVSLAM: Large-Scale Maps
 
 By default `Slam` keeps its map in memory, and `SaveMap` writes a copy of it to a folder. With
-`Slam::Config::map_path` (Python: `Slam.Config.map_path`) the session maps into an LMDB map file in the folder
-`map_path` names instead, and `FlushMap` writes the map there. A later session continues the same map with
-`LocalizeInMap` and `attach`, and reads its landmarks from disk as it needs them rather than loading them into memory.
+`Slam::Config::map_path` (Python: `Slam.Config.map_path`) the session runs in connected mode: it maps into an LMDB map
+file in the folder `map_path` names instead, and `FlushMap` writes the map there. A later session continues the same
+map with `LocalizeInMap` and `attach`, and reads its landmarks from disk as it needs them rather than loading them into
+memory.
 Localizing in a saved map in general is covered in [load_map.md](load_map.md).
 
 ## How it works
 
-A map folder holds one LMDB file, `data.mdb`, whether `SaveMap` or a session with `map_path` wrote it, so either can
-be loaded with `LocalizeInMap` and attached.
+A map folder holds one memory-mapped LMDB file, `data.mdb`, whether `SaveMap` or a session with `map_path` wrote it,
+so either can be loaded with `LocalizeInMap` and attached.
 
 While a session maps into a map file, it writes each landmark's descriptor to the file and frees it from memory once
 the landmark leaves the cameras' view, or at the latest 60 s after it was mapped. The rest of the map stays in memory

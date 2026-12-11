@@ -105,11 +105,12 @@ recognition ([tools/python_tools](tools/python_tools/README.md#visual-place-reco
 
 # Large-scale maps
 
-By default `Slam` keeps its map in memory, and `SaveMap` writes a copy to a folder. With `Slam::Config::map_path`
-(Python: `Slam.Config.map_path`) the session maps into an LMDB map file in the folder it names instead, written by
-`FlushMap`, and a later session continues the same map with `LocalizeInMap(..., attach)`. A loaded map stays on disk,
-and the session reads its landmarks as it needs them. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it
-works, how to use it, and its limits.
+Large maps don't have to fit in memory whole or be built in a single run. In connected mode, enabled with
+`Slam::Config::map_path` (Python: `Slam.Config.map_path`), cuVSLAM keeps the map in a memory-mapped LMDB database on
+disk: the session reads landmarks from it only as it needs them, and the operating system caches the file in free
+memory, making the most of the memory the robot has. A big map opens without being loaded whole, and later runs attach
+to it with `LocalizeInMap` and keep extending it. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it works,
+how to use it, and its limits.
 
 # Using cuVSLAM
 
