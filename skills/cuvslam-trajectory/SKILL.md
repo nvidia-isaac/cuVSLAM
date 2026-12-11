@@ -70,8 +70,9 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
 ## Required workflow
 
 1. Resolve the cuVSLAM repository and dataset paths. If the prompt does not identify one dataset and discovery finds
-   multiple plausible inputs, ask which one to use. If the user needs a SLAM trajectory, stop here and follow
-   [Odometry or SLAM trajectory](#odometry-or-slam-trajectory): replay would write odometry poses to the output path.
+   multiple plausible inputs, ask which one to use. Produce a SLAM trajectory as
+   [Odometry or SLAM trajectory](#odometry-or-slam-trajectory) describes, not with replay. Continue with replay only
+   for an odometry trajectory; if the user wants both, give each its own output path.
 2. Inspect without running:
 
    ```bash
