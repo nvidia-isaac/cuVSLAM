@@ -5,7 +5,7 @@ They can be used from a product checkout or installed individually.
 
 | Skill | Use it for |
 |-------|------------|
-| [cuvslam-onboard](cuvslam-onboard/SKILL.md) | Installation, builds, tracking modes, dataset examples, live cameras, and SLAM setup including global localization |
+| [cuvslam-onboard](cuvslam-onboard/SKILL.md) | Installation, builds, choosing odometry vs SLAM, odometry modes, dataset examples, live cameras, and SLAM setup including global localization |
 | [cuvslam-trajectory](cuvslam-trajectory/SKILL.md) | Recorded dataset replay, TUM/KITTI pose export, and trajectory validation |
 | [cuvslam-troubleshoot](cuvslam-troubleshoot/SKILL.md) | Existing build, tracking, calibration, synchronization, IMU, and integration failures |
 

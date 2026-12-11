@@ -7,15 +7,16 @@
 
 ## Overview
 
-cuVSLAM is the library by NVIDIA, providing various Visual Tracking Camera modes and Simultaneous Localization and Mapping (SLAM) capabilities, including [visual global localization](#visual-global-localization) in a saved map without a guess pose. Leveraging CUDA acceleration and a rich set of features, cuVSLAM delivers highly accurate, computationally efficient, real-time performance.
+cuVSLAM is the library by NVIDIA, providing visual odometry in several sensor modes and simultaneous localization and mapping (SLAM) capabilities, including [visual global localization](#visual-global-localization) in a saved map without a guess pose. Leveraging CUDA acceleration and a rich set of features, cuVSLAM delivers highly accurate, computationally efficient, real-time performance.
 
-**cuVSLAM works out of the box.** All internal algorithms use carefully engineered defaults or adapt automatically to the environment and motion profile — no parameter tuning is required or expected. To get started, provide two things: accurate camera calibration (intrinsics and extrinsics) and a sensor configuration (which tracking mode matches your rig). Everything else is handled internally.
+**cuVSLAM works out of the box.** All internal algorithms use carefully engineered defaults or adapt automatically to the environment and motion profile — no parameter tuning is required or expected.
 
 ![Overview](examples/assets/pycuvslam_overview.jpg)
 
 ## Table of Contents
 
-- [Tracking modes](#tracking-modes)
+- [Odometry, SLAM, and Tracker](#odometry-slam-and-tracker)
+- [Odometry modes](#odometry-modes)
 - [Visual global localization](#visual-global-localization)
 - [Using cuVSLAM](#using-cuvslam)
 - [Performance](#performance)
@@ -28,16 +29,29 @@ cuVSLAM is the library by NVIDIA, providing various Visual Tracking Camera modes
 - [License](#license)
 - [Citation](#citation)
 
-# Tracking modes
+# Odometry, SLAM, and Tracker
 
-cuVSLAM's tracker supports several odometry modes selected via `Odometry::Config::odometry_mode`
-(C++) / `cuvslam.Odometry.OdometryMode` (Python). Modes differ in which sensors they require, which
-ones they can additionally fuse, and how they handle scale. Pick the mode that matches the most
-informative sensor set on your rig:
+Odometry and SLAM serve different use cases. A robot can use both at the same time.
+
+- Use **odometry** for sensor fusion, ego-motion estimation, and steering. It gives a smooth estimate of how the robot
+  moves, but drifts over time.
+- Use **SLAM** to build a map and plan routes to goals on it. When the robot recognizes a place it has visited before
+  (loop closure), SLAM can correct drift and make the estimated position jump on the map.
+
+`Tracker` is a simple wrapper that makes it easy to use odometry and SLAM together. It runs odometry and, in the
+`OdometryWithSlam*` modes, SLAM on top of it, and returns both poses. `Realtime` modes run bundle adjustment and SLAM on
+background threads; `Offline` modes run everything in the calling thread and are reproducible
+([required settings](TROUBLESHOOTING.md#use-blocking-single-thread-execution-mode)).
+
+# Odometry modes
+
+Odometry supports several modes selected via `Odometry::Config::odometry_mode` (C++) /
+`cuvslam.Odometry.OdometryMode` (Python). Modes differ in which sensors they require, which ones they can additionally
+fuse, and how they handle scale. Pick the mode that matches the most informative sensor set on your rig:
 
 | Mode | Required sensors | Optional sensors | Mode-specific settings | When to use |
 |------|------------------|------------------|------------------------|-------------|
-| `Mono` | 1 camera | — | — | Single-camera tracking; cheapest setup but scale-ambiguous. |
+| `Mono` | 1 camera | — | — | Single-camera odometry; cheapest setup but scale-ambiguous. |
 | `RGBD` | 1 RGB-D camera (aligned RGB + depth) | — | `RGBDSettings` | Single depth-aligned camera (e.g. RealSense, TUM RGB-D). |
 | `Multicamera` | ≥2 cameras with at least one overlapping pair (a stereo pair) | up to 32 cameras total | — | Stereo or multi-stereo rigs. Most accurate purely-visual mode. |
 | `Inertial` | 1 stereo pair + 1 IMU | — | — | Stereo VIO. Adds robustness to brief visual failures. |
@@ -80,7 +94,7 @@ Place recognition runs [AnyLoc](https://anyloc.github.io/) on the GPU, from a Te
 with one feature per 14x14 patch, and VLAD pools them over 32 clusters into one descriptor. A query compares the
 frame's descriptor with every mapped one by cosine similarity, and `LocalizeInMap` verifies up to five of the closest
 places with PnP against the map's landmarks. On an RTX 4090 AnyLoc takes about 0.5 ms per image, and a query of a
-300-frame map 3 to 5 ms; without `sync_mode` both run on the SLAM thread, so tracking does not wait for them.
+300-frame map 3 to 5 ms; without `sync_mode` both run on the SLAM thread, so odometry does not wait for them.
 Both APIs expose it the same way:
 
 | Task | C++ (`cuvslam::Slam`) | Python (`cuvslam.Slam`) |
@@ -131,7 +145,7 @@ To use cuVSLAM in a ROS2 environment:
 
 # Performance
 
-cuVSLAM is a highly optimized visual tracking library validated across numerous public datasets and popular robotic camera setups. For detailed benchmarking and validation results, please refer to our [technical report](https://arxiv.org/html/2506.04359v3#S3).
+cuVSLAM is a highly optimized library validated across numerous public datasets and popular robotic camera setups. For detailed benchmarking and validation results, please refer to our [technical report](https://arxiv.org/html/2506.04359v3#S3).
 
 <img src="examples/assets/cuvslam_performance.png" alt="cuVSLAM performance" width="800" />
 
@@ -149,7 +163,7 @@ The accuracy and robustness of cuVSLAM can be influenced by several factors. If 
 
 - **Image Quality**: Ensure good image quality by using suitable lenses, correct exposure, and proper white balance to avoid clipping large image regions. For significant distortion or external objects within the camera's field of view, please refer to our guide on [static masking](examples/kitti/README.md#static-masks)
 
-- **Motion Blur**: Excessive motion blur can negatively impact tracking. Ensure that exposure times are short enough to minimize motion blur. If avoiding motion blur isn't feasible, consider increasing the frame rate or try the following [Mono-Depth](examples/realsense/README.md#running-monocular-depth-visual-odometry) or [Stereo Inertial](examples/realsense/README.md#running-stereo-inertial-odometry) tracking modes
+- **Motion Blur**: Excessive motion blur can negatively impact tracking. Ensure that exposure times are short enough to minimize motion blur. If avoiding motion blur isn't feasible, consider increasing the frame rate or try the following [Mono-Depth](examples/realsense/README.md#running-monocular-depth-visual-odometry) or [Stereo Inertial](examples/realsense/README.md#running-stereo-inertial-odometry) odometry modes
 
 See [Troubleshooting](#troubleshooting)
 
