@@ -70,11 +70,10 @@ switched on inside a map it has never localized in, or picked up mid-run and put
 search around.
 
 `Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, saved with the SLAM
-map. A match names a node rather than a stored pose, so the pose it reports follows loop closures and
-pose graph optimization instead of being the drifted one that was current when the frame was mapped. Resolving a
-kidnapping is `LocalizeInMap`'s job: called without a guess pose, it takes candidate places from the saved map's place
-recognition map and verifies them against that map's landmarks, instead of searching a grid around a guess the robot
-does not have.
+map. A match returns the matched node's current pose, which includes later corrections from loop closures and pose
+graph optimization, not the drift present when the frame was mapped. Resolving a kidnapping is `LocalizeInMap`'s job:
+called without a guess pose, it takes candidate places from the saved map's place recognition map and verifies them
+against that map's landmarks, instead of searching a grid around a guess the robot does not have.
 
 Place recognition runs [AnyLoc](https://anyloc.github.io/) on the GPU, from a TensorRT engine that
 [models/anyloc](models/anyloc/README.md) builds: DINOv2 (ViT-S/14) describes each keyframe's image, scaled to 322x322,
