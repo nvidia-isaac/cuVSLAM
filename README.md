@@ -17,6 +17,7 @@ cuVSLAM is the library by NVIDIA, providing various Visual Tracking Camera modes
 
 - [Tracking modes](#tracking-modes)
 - [Visual global localization](#visual-global-localization)
+- [Large-scale maps](#large-scale-maps)
 - [Using cuVSLAM](#using-cuvslam)
 - [Performance](#performance)
 - [Install PyCuVSLAM](#install-pycuvslam)
@@ -68,12 +69,11 @@ does this look like?" from a single image and no pose at all. That is what a **k
 switched on inside a map it has never localized in, or picked up mid-run and put down elsewhere, has no guess pose to
 search around.
 
-`Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, written into the SLAM
-map when it is saved. A match names a node rather than a stored pose, so the pose it reports follows loop closures and
-pose graph optimization instead of being the drifted one that was current when the frame was mapped. Resolving a
-kidnapping is `LocalizeInMap`'s job: called without a guess pose, it takes candidate places from the saved map's place
-recognition map and verifies them against that map's landmarks, instead of searching a grid around a guess the robot
-does not have.
+`Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, saved with the SLAM
+map. A match returns the matched node's current pose, which includes later corrections from loop closures and pose
+graph optimization, not the drift present when the frame was mapped. Resolving a kidnapping is `LocalizeInMap`'s job:
+called without a guess pose, it takes candidate places from the saved map's place recognition map and verifies them
+against that map's landmarks, instead of searching a grid around a guess the robot does not have.
 
 Place recognition runs [AnyLoc](https://anyloc.github.io/) on the GPU, from a TensorRT engine that
 [models/anyloc](models/anyloc/README.md) builds: DINOv2 (ViT-S/14) describes each keyframe's image, scaled to 322x322,
@@ -102,6 +102,15 @@ C++, explains how it closes loops, and how to evaluate it with `cuvslam_vpr_repo
 ([models/anyloc](models/anyloc/README.md)). From the command line, `cuvslam_tracker --use_slam true --use_vpr true`
 maps with place recognition, `cuvslam_vpr_vocabulary` fits a vocabulary, and `cuvslam_vpr_reporter` measures
 recognition ([tools/python_tools](tools/python_tools/README.md#visual-place-recognition)).
+
+# Large-scale maps
+
+Large maps don't have to fit in memory whole or be built in a single run. In connected mode, enabled with
+`Slam::Config::map_path` (Python: `Slam.Config.map_path`), cuVSLAM keeps the map in a memory-mapped LMDB database on
+disk: the session reads landmarks from it only as it needs them, and the operating system caches the file in free
+memory, making the most of the memory the robot has. A big map opens without being loaded whole, and later runs attach
+to it with `LocalizeInMap` and keep extending it. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it works,
+how to use it, and its limits.
 
 # Using cuVSLAM
 

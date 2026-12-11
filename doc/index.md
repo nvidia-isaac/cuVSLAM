@@ -23,7 +23,8 @@ README's "Tracking modes" section.
 
 For saving maps and relocalizing with `LocalizeInMap`, see [load_map.md](load_map.md). For global localization
 (`LocalizeInMap` without a guess pose), recognizing a place from a single frame, and closing loops from it, see
-[place_recognition.md](place_recognition.md).
+[place_recognition.md](place_recognition.md). For mapping into a map file on disk with
+`cuvslam::Slam::Config::map_path` and extending it across sessions, see [large_scale_map.md](large_scale_map.md).
 
 ---
 
