@@ -23,6 +23,11 @@ pip install "cuvslam-cu12[cuda,tensorrt]"
 python3 -c 'import cuvslam; cuvslam.build_anyloc_engine("anyloc.engine")'
 ```
 
+`build_anyloc_engine` downloads the DINOv2 model and exports it with [uv](https://docs.astral.sh/uv/), which the
+package depends on, so it needs network access and curl. See
+[models/anyloc](https://github.com/nvidia-isaac/cuVSLAM/blob/main/models/anyloc/README.md) for building the engine
+without network access.
+
 Supported platforms, Jetson notes and source builds are described in the
 [cuVSLAM README](https://github.com/nvidia-isaac/cuVSLAM#install-pycuvslam).
 
