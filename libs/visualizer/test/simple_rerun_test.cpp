@@ -86,8 +86,7 @@ TEST(SimpleRerunTest, TestImageLogging) {
   }
 
   // Log grayscale image
-  recording.log("test/images/grayscale",
-                rerun::Image(grayscale_data.data(), {width, height}, rerun::datatypes::ColorModel::L));
+  recording.log("test/images/grayscale", rerun::Image(grayscale_data.data(), {width, height}, rerun::ColorModel::L));
 
   // Test RGB image
   constexpr uint32_t rgb_width = 32;
@@ -105,8 +104,7 @@ TEST(SimpleRerunTest, TestImageLogging) {
   }
 
   // Log RGB image
-  recording.log("test/images/rgb",
-                rerun::Image(rgb_data.data(), {rgb_width, rgb_height}, rerun::datatypes::ColorModel::RGB));
+  recording.log("test/images/rgb", rerun::Image(rgb_data.data(), {rgb_width, rgb_height}, rerun::ColorModel::RGB));
 
   EXPECT_EQ(grayscale_data.size(), width * height);
   EXPECT_EQ(rgb_data.size(), rgb_width * rgb_height * 3);
