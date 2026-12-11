@@ -671,7 +671,9 @@ Note that a single slow command—loading a large map, for example—delays ever
 queue length is what matters, not only the number of keyframes.
 
 If you see this warning, reduce the SLAM workload: lower `max_map_size`, or increase `throttling_time_ms` to make loop
-closures less frequent.
+closures less frequent. By default SLAM also keeps the whole map in memory, so on long runs use connected mode
+([doc/large_scale_map.md](doc/large_scale_map.md)) to keep most of it in a memory-mapped file on disk; it saves memory,
+not SLAM time.
 
 **C++ API**
 
