@@ -277,7 +277,7 @@ class RerunVisualizer:
                         lc_landmarks: Optional[vslam.Slam.Landmarks] = None,
                         gravity: Optional[np.ndarray] = None) -> None:
         """Visualize current frame state using Rerun."""
-        rr.set_time_sequence("frame", sequence=frame_id)
+        rr.set_time("frame", sequence=frame_id)
         if odom_pose is not None:
             self.odom_trajectory.append(odom_pose.translation)
             rr.log("world/odom_trajectory", rr.LineStrips3D(self.odom_trajectory))
