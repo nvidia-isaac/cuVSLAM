@@ -79,6 +79,7 @@ Explore various examples to quickly get started with cuVSLAM using [Python API (
 - [**Global Localization without a Guess Pose**](kitti/README.md#global-localization-without-a-guess-pose)
 - [**Visual Global Localization on the CODa Dataset**](vpr/coda/README.md)
 - [**Visual Global Localization on a RealSense Camera**](vpr/realsense/README.md)
+- [**Large-Scale Maps: Map in Memory vs Connected Mode**](large_scale_map/README.md)
 
 ### Advanced Features and Guides
 
