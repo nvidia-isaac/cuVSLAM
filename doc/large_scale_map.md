@@ -108,6 +108,9 @@ Rules for a map file:
 - `FlushMap` and `SaveMap` report a failure only as `false`, and a failed write when `Slam` is destroyed is only
   logged; `set_verbosity(1)` (C++: `SetVerbosity(1)`) prints the reason.
 
+The [large-scale map tutorial](https://github.com/nvidia-isaac/cuVSLAM/blob/main/examples/large_scale_map/README.md)
+runs both modes on KITTI and compares their memory and disk use.
+
 ## Limits
 
 - A map file holds at most 10 GiB. Past that, writes fail: mapping goes on with the descriptors kept in memory, but
