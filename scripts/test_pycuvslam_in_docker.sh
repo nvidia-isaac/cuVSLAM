@@ -27,6 +27,17 @@ docker run --runtime=nvidia --gpus all --rm --label "cuvslam.runner=${RUNNER_NAM
     trap "chown -R $HOST_UID:$HOST_GID /output" EXIT
     CUVSLAM_BUILD_DIR=/output/build SKBUILD_BUILD_DIR=/tmp/skbuild \
       pip install /cuvslam/python/
+    # The AnyLoc tests skip without CUVSLAM_ANYLOC_ENGINE, which only builds with TensorRT can set
+    shopt -s nullglob
+    engines=(/output/build/bin/anyloc_*.engine)
+    shopt -u nullglob
+    if [ "${#engines[@]}" -gt 1 ]; then
+      echo "Error: expected at most one AnyLoc engine in /output/build/bin, found ${#engines[@]}." >&2
+      exit 1
+    fi
+    if [ "${#engines[@]}" -eq 1 ]; then
+      export CUVSLAM_ANYLOC_ENGINE="${engines[0]}"
+    fi
     python3 -m unittest discover -v -s /cuvslam/python/tests 2>&1 | \
       tee /output/python-test-output.txt
   '

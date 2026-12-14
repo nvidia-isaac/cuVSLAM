@@ -1,18 +1,26 @@
 # AnyLoc model
 
 The AnyLoc place recognition backend (`libs/slam/vpr/vpr_anyloc.cpp`) describes a frame
-with DINOv2's patch features, and runs the network as a TensorRT engine on the GPU. This folder makes that engine as
-part of the cuVSLAM build, in two steps, from pinned inputs.
+with DINOv2's patch features, and runs the network as a TensorRT engine on the GPU. `build_anyloc_engine.sh` makes
+that engine in two steps, from pinned inputs: the cuVSLAM build runs it, and the packages ship it to run on the machine
+the engine is for.
 
 ## Building it
 
-Unless configured with `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF` (see Options), the default build target makes:
+```bash
+models/anyloc/build_anyloc_engine.sh <anyloc_engine_builder> test_data/sof/left.png <engine> [<work folder>]
+```
 
-| Target | Makes, in the build tree | Takes |
-|--------|--------------------------|-------|
-| `anyloc_venv` | `anyloc/venv`, a Python venv from `requirements.txt` | about a minute, once |
-| `anyloc_onnx` | `anyloc/anyloc_vits14_l9_value_322.onnx`, and the reference arrays both steps check against | seconds |
-| `anyloc_engine` | `bin/anyloc_vits14_l9_value_322_fp16_trt<TensorRT version>.engine` | about 20 seconds |
+downloads the pinned DINOv2 source and checkpoint, exports the model in a uv venv (step 1), and builds the engine with
+`anyloc_engine_builder` (step 2), checked on the reference image. It needs curl and [uv](https://docs.astral.sh/uv/), which also installs a Python
+3.10 to 3.12 if the machine has none. Without a work folder only the engine is kept; a work folder keeps the downloads,
+the venv, the ONNX model and its reference arrays, and a rerun downloads nothing. Runs that share a work folder take
+turns. The script runs the Python of the venv it keeps there, so use a work folder only you can write to.
+
+Unless configured with `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF` (see Options), the default build target `anyloc_engine`
+runs it with the build tree's `anyloc/` as the work folder, and writes
+`bin/anyloc_vits14_l9_value_322_fp16_trt<TensorRT version>.engine`. It runs again only when the script, the export
+code, `requirements.txt` or the builder change: about 30 seconds, plus about 300 MB of downloads the first time.
 
 `cuvslam_tracker`, `cuvslam_vpr_reporter` and `cuvslam_vpr_vocabulary` take `CUVSLAM_ANYLOC_ENGINE` as their default
 `--vpr_model_path`:
@@ -24,11 +32,11 @@ cuvslam_tracker --edex <kitti>/00 --use_slam true --max_map_size 0 --loop_closur
 
 ## What is pinned
 
-- DINOv2's model code, at a fixed commit of facebookresearch/dinov2 (`cmake/ext/dinov2.cmake`, fetched with
-  `FetchContent` and checked against its SHA256). Only its Python model code is used.
-- The ViT-S/14 checkpoint `dinov2_vits14_pretrain.pth`, downloaded at configure time and checked against its SHA256.
-- Every Python package the export runs on, dependencies included (`requirements.txt`). The venv is created from
-  scratch whenever that file changes, so it never carries a package an older version of the file pulled in.
+- DINOv2's model code, at a fixed commit of facebookresearch/dinov2, and the ViT-S/14 checkpoint
+  `dinov2_vits14_pretrain.pth`, both checked against their SHA256 in `build_anyloc_engine.sh`. Only DINOv2's Python
+  model code is used.
+- Every Python package the export runs on, dependencies included (`requirements.txt`). `uv pip sync` makes the venv
+  match it exactly, so it never carries a package an older version of the file pulled in.
 - `test_data/sof/left.png`, the reference image.
 
 ## Step 1: export only what AnyLoc reads
@@ -81,38 +89,43 @@ A serialized engine only loads into the TensorRT version, and only runs on the G
 names it after its TensorRT version, so building with another TensorRT makes a new file instead of reusing one that no
 longer loads.
 
-To run AnyLoc on another machine, build the engine there with the builder and model the packages ship; the builder
-needs TensorRT's ONNX parser (`libnvonnxparsers10`). The C++ package has the builder in `bin/` and, in
-`share/cuvslam/anyloc/`, the model, its reference arrays and `LICENSE.dinov2`, the license of the DINOv2 weights the
-model holds:
+To run AnyLoc on another machine, build the engine there. The packages ship `anyloc_engine_builder` and
+`build_anyloc_engine.sh`, with the export code, `requirements.txt` and the reference image, but no model. In the C++
+package:
 
 ```bash
-bin/anyloc_engine_builder --onnx=share/cuvslam/anyloc/anyloc_vits14_l9_value_322.onnx --engine=anyloc.engine \
-    --reference_input=share/cuvslam/anyloc/anyloc_vits14_l9_value_322_reference_input.npy \
-    --reference_output=share/cuvslam/anyloc/anyloc_vits14_l9_value_322_reference_output.npy
+share/cuvslam/anyloc/build_anyloc_engine.sh bin/anyloc_engine_builder share/cuvslam/anyloc/reference_image.png \
+    anyloc.engine
 ```
 
-The Python wheel runs its copy with `cuvslam.build_anyloc_engine("anyloc.engine")`.
+The Python wheel runs its copy with `cuvslam.build_anyloc_engine("anyloc.engine")`, and depends on uv for it. The
+builder needs TensorRT's ONNX
+parser (`libnvonnxparsers10`). Without a work folder the script needs about 1 GB of temporary space, in `TMPDIR`.
+
+Without network access, give the script a work folder that already holds the two downloads,
+`dinov2-<commit>.tar.gz` and `dinov2_vits14_pretrain.pth`, and have uv install the Python packages from its cache
+(`UV_OFFLINE=1`) or from a folder of wheels (`UV_FIND_LINKS`). The machine also needs a Python 3.10 to 3.12, installed
+or in uv's cache, since uv cannot download one offline.
 
 ## Options
 
 | CMake variable | Default | Purpose |
 |----------------|---------|---------|
-| `CUVSLAM_BUILD_ANYLOC_ENGINE` | AUTO | builds the model, the engine and `anyloc_engine_builder`; needs network access; `AUTO` follows `USE_TENSORRT` |
+| `CUVSLAM_BUILD_ANYLOC_ENGINE` | AUTO | builds `anyloc_engine_builder` and runs `build_anyloc_engine.sh`; needs network access and uv; `AUTO` follows `USE_TENSORRT` |
 | `CUVSLAM_ANYLOC_LAYER` | 9 | DINOv2 block whose value facet AnyLoc reads |
 | `CUVSLAM_ANYLOC_INPUT_SIZE` | 322 | square input size, a multiple of 14 |
-| `CUVSLAM_ANYLOC_PYTHON` | empty | a Python that already has `requirements.txt` installed, instead of creating the venv; without it the venv is made from a Python 3.10 to 3.12 found on the system (`Python3_EXECUTABLE`) |
-| `CUVSLAM_DINOV2_CHECKPOINT` | empty | a local copy of `dinov2_vits14_pretrain.pth`, instead of downloading it |
 | `TENSORRT_ROOT` | empty | TensorRT install prefix, when it is not next to CUDA or in the system paths |
 
-Without network access, point `FETCHCONTENT_SOURCE_DIR_DINOV2` at a copy of the DINOv2 source,
-`CUVSLAM_DINOV2_CHECKPOINT` at the checkpoint and `CUVSLAM_ANYLOC_PYTHON` at a prepared interpreter. A cross
-compiling build makes only the ONNX model; build the engine on the target.
+Without network access, put the two downloads into the build tree's `anyloc/` first. A cross compiling build makes
+only `anyloc_engine_builder`; build the engine on the target.
 
 ## Tests
 
-- `anyloc_export_python_test` (CTest) runs `test/test_export_dinov2.py` in the venv, on a small random
+- `anyloc_export_python_test` (CTest) runs `test/test_export_dinov2.py` in the script's venv, on a small random
   DINOv2: the module against the hook read-out, its tensors against the architecture, and the audit against graphs
   that carry a stray tensor, a convolution, or block 9's query and key rows.
+- Every build with the engine runs `build_anyloc_engine.sh`, and the wheel check in CI
+  (`scripts/verify_pycuvslam_wheel_in_docker.sh`) runs it through `cuvslam.build_anyloc_engine()` and loads the
+  engine.
 - `slam_test` runs the AnyLoc backend on stand-in engines it builds itself, and on this engine against the reference
   arrays.

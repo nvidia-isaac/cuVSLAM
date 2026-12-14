@@ -382,9 +382,8 @@ bool ImuFusionContext::gravity_estimation_callback(size_t num_kfs) {
     observations_per_kf.push_back(std::move(kf_obs));
   }
 
-  // optimize_inertial already does the staged init: SolveGyroBias (gyro-bias first), then
-  // LinearAlignment (joint velocities + gravity + acc_bias via a linear system), then
-  // RefineGravity (tangent-space gravity + acc_bias refinement), then LM polish. The
+  // optimize_inertial already does the staged init: gyro bias first, then velocities, gravity and
+  // acc_bias from a linear system, then a gravity refinement with fixed magnitude, then LM polish. The
   // OptimizeInertialAdaptive variant is preferred for stereo+IMU because of its post-opt
   // rotation-from-IMU + epipolar-translation refinement, but that refinement consistently
   // regresses the multisensor path (verified empirically on EUROC V2_03), so we stay on
