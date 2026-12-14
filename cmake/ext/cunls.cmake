@@ -26,7 +26,7 @@ if(CUDAToolkit_VERSION VERSION_LESS "12.6")
                         "Either install CUDA 12.6+ or set -DUSE_CUNLS=OFF.")
 endif()
 
-set(CUNLS_VERSION "v0.4.0")
+set(CUNLS_VERSION "v0.4.5")
 
 # Keep cuNLS's own tests and Python bindings out of this build.
 set(BUILD_TESTING OFF)
@@ -39,7 +39,7 @@ set(CUNLS_ENABLE_CUDSS OFF CACHE BOOL "cuVSLAM does not use the optional cuDSS s
 FetchContent_Declare(
     cunls
     URL https://github.com/nvidia-isaac/cuNLS/archive/refs/tags/${CUNLS_VERSION}.tar.gz
-    URL_HASH SHA256=850343079ec104a85b8e2017c0971ab9cceb0bb65f34549818ec4e56cf842057
+    URL_HASH SHA256=8d8b4c4fcad526bb33e58a7ce7f7ec819b2e000d8a79981d68dfc8398f90e09c
 )
 FetchContent_MakeAvailable(cunls)
 
