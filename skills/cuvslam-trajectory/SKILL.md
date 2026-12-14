@@ -70,7 +70,7 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
 ## Required workflow
 
 1. Resolve the cuVSLAM repository and dataset paths. If the prompt does not identify one dataset and discovery finds
-   multiple plausible inputs, ask which one to use. Produce a SLAM trajectory as
+   multiple plausible inputs, ask which one to use. If the user wants a SLAM trajectory, produce it as
    [Odometry or SLAM trajectory](#odometry-or-slam-trajectory) describes, not with replay. Continue with replay only
    for an odometry trajectory; if the user wants both, give each its own output path.
 2. Inspect without running:
@@ -111,7 +111,8 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
    python3 <skill-dir>/scripts/validate_tum.py <trajectory-path> [--expected-rows N]
    ```
 
-5. Report success only after the replay command exits zero and validation prints `"valid": true`. State the absolute
+5. Report success only after the replay command, or for a SLAM trajectory the export, exits zero and validation
+   prints `"valid": true`; validate a SLAM trajectory with `validate_tum.py` as in step 4. State the absolute
    output path, output format, pose source, poses written versus frames, tracking losses, and any deliberately
    excluded unmatched inputs.
 
