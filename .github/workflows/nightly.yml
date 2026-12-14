@@ -778,6 +778,10 @@ jobs:
             python3 scripts/cuvslam_kpi_report.py aggregate \
               "${kpi_inputs[@]}" \
               --output consolidated/kpi-combined.md
+            python3 scripts/cuvslam_kpi_report.py aggregate \
+              "${kpi_inputs[@]}" \
+              --values-only \
+              --output consolidated/kpi-release.md
             {
               echo "## cuVSLAM Evaluation KPIs"
               echo ""
@@ -861,7 +865,7 @@ jobs:
             echo ""
             echo "## Evaluation KPIs"
             echo ""
-            cat consolidated/kpi-combined.md
+            cat consolidated/kpi-release.md
             echo ""
             echo "## Evaluation record"
             echo ""
