@@ -36,11 +36,11 @@ is compatible with NumPy 2.x and does not downgrade NumPy. For ZED examples, see
 
 ## Examples and Guides
 
-Explore various examples to quickly get started with cuVSLAM using [Python API (PyCuVSLAM)](#visual-tracking-mode-examples) or [C++ API](#c-api-examples).
+Explore various examples to quickly get started with cuVSLAM using [Python API (PyCuVSLAM)](#odometry-only-examples) or [C++ API](#c-api-examples).
 
 > **Note:** All example scripts use the [Rerun viewer](https://rerun.io/docs/reference/viewer/overview) for interactive visualization of trajectories, camera frames, and mapped features. The Rerun UI will remain open after an example script finishes, allowing you to replay, inspect, and interact with the visualized session data.
 
-### Visual Tracking Mode Examples
+### Odometry-Only Examples
 
 - **Monocular Visual Odometry**
     - [EuRoC Dataset](euroc/README.md)
@@ -74,6 +74,11 @@ Explore various examples to quickly get started with cuVSLAM using [Python API (
       [multi-camera](multicamera_edex/README.md) examples
 
 ### SLAM Examples
+
+To add SLAM to an odometry-only example, switch its `Tracker` mode to the matching `OdometryWithSlam*` mode, pass a
+`Slam.Config` whose `sync_mode` matches that mode
+([required settings](../TROUBLESHOOTING.md#use-blocking-single-thread-execution-mode)), and read the SLAM pose from the
+second value `tracker.track()` returns, as [kitti/track_kitti_slam.py](kitti/track_kitti_slam.py) does.
 
 - [**Visual Mapping, Localization, and Map Saving/Loading**](kitti/README.md#slam-mapping-collecting-storing-loading-and-localization)
 - [**Global Localization without a Guess Pose**](kitti/README.md#global-localization-without-a-guess-pose)

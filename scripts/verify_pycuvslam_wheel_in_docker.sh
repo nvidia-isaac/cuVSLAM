@@ -36,7 +36,8 @@ fi
 TTY_FLAG=""
 [ -t 0 ] && TTY_FLAG="-it"
 
-# --network host so uv can fetch the Python versions and the wheels' dependencies
+# --network host so uv can fetch the Python versions and the wheels' dependencies, and build_anyloc_engine() the
+# DINOv2 model it exports
 docker run --runtime=nvidia --gpus all --rm --label "cuvslam.runner=${RUNNER_NAME:-local}" $TTY_FLAG --network host \
   --user "$(id -u):$(id -g)" --group-add video -e HOME=/tmp \
   -v "$SRC_DIR:/cuvslam:ro" \

@@ -53,9 +53,9 @@ for timestamp, images in sequence:
 
 The place recognition map is part of the SLAM map: `save_map` writes both into one LMDB database, and `localize_in_map`
 reads both from it. Without `map_path` it is kept in memory, like the rest of the map; with it, it is written to that
-database by `flush_map` and when SLAM is destroyed. `localize_in_map` replaces that database with the loaded one, which
-is written the same way when localized with `attach=True`. After `localize_in_map` the session keeps mapping into the
-loaded map, and its new frames are recognized too.
+database by `flush_map` and when SLAM is destroyed. `localize_in_map` flushes that database and switches the session to
+the loaded one, which is written the same way when localized with `attach=True`. After `localize_in_map` the session
+keeps mapping into the loaded map, and its new frames are recognized too.
 
 Without a guess pose, `LocalizationSettings`' radii are unused: its steps refine the pose around each of the
 `vpr_candidates` (5) best places that clear `VprSettings::score_threshold` (0.68). `max_map_size` (default 300) drops
@@ -64,9 +64,9 @@ the places of the keyframes it merges away, and `localize_in_map` refuses a map 
 `localize_in_map` loaded, and returns the matched node's pose, not the camera's. Nothing detects a kidnapping:
 localize again when recognition and the SLAM pose disagree.
 
-`save_map`, `localize_in_map` and `recognize_place_by_frame` are asynchronous: they queue the work for the SLAM
-thread and return a request, which is done when that thread finishes the work. `request.result(timeout=None)` waits
-for it, and `request.wait(timeout)` and `request.done()` tell whether it is done. `sync_mode=True` above, which
+`save_map`, `flush_map`, `localize_in_map` and `recognize_place_by_frame` are asynchronous: they queue the work for
+the SLAM thread and return a request, which is done when that thread finishes the work. `request.result(timeout=None)`
+waits for it, and `request.wait(timeout)` and `request.done()` tell whether it is done. `sync_mode=True` above, which
 `Tracker.Mode`'s offline modes require anyway, runs the work before the call returns, so the request is already done
 by the time it does.
 

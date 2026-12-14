@@ -15,13 +15,16 @@
 import ctypes.util
 import importlib.util
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
+import uv
 
 # Unit tests must not require the external Rerun Viewer, even in USE_RERUN builds.
 os.environ.setdefault("RERUN", "0")
@@ -45,7 +48,8 @@ ANYLOC_ENGINE = os.environ.get("CUVSLAM_ANYLOC_ENGINE", "")
 needs_anyloc = unittest.skipUnless(
     os.path.isfile(ANYLOC_ENGINE), "needs the AnyLoc engine in CUVSLAM_ANYLOC_ENGINE")
 needs_cuda = unittest.skipUnless(vslam.is_cuda_build(), "use_vpr needs use_gpu, which needs a CUDA build")
-PACKAGED_BUILDER = os.path.join(os.path.dirname(vslam.__file__), "anyloc", "anyloc_engine_builder")
+PACKAGED_ANYLOC = os.path.join(os.path.dirname(vslam.__file__), "anyloc")
+PACKAGED_BUILDER = os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder")
 # cuvslam loads the TensorRT of the tensorrt extra by its path, the system's by name
 TENSORRT_WHEEL = importlib.util.find_spec("tensorrt_libs") is not None
 needs_tensorrt = unittest.skipUnless(TENSORRT_WHEEL or ctypes.util.find_library("nvinfer"), "needs TensorRT")
@@ -532,11 +536,35 @@ class TestVprWithoutTensorRt(unittest.TestCase):
 @unittest.skipUnless(os.path.isfile(PACKAGED_BUILDER), "needs the AnyLoc builder of a TensorRT build")
 @needs_tensorrt
 class TestBuildAnyLocEngine(unittest.TestCase):
+    """Downloads and exports the DINOv2 model, about 300 MB; the wheel check runs it against the installed wheel."""
+
     def test_the_packaged_builder_makes_an_engine_vpr_runs(self):
         with tempfile.TemporaryDirectory() as folder:
             engine = os.path.join(folder, "anyloc.engine")
             vslam.build_anyloc_engine(engine)
             vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=engine)).add_image(noise_images(0)[0])
+
+
+class TestBuildAnyLocEngineArguments(unittest.TestCase):
+    """What build_anyloc_engine() runs the packaged script with, without running it."""
+
+    def run_script(self, *args):
+        with mock.patch("subprocess.run") as run:
+            vslam.build_anyloc_engine(*args)
+        run.assert_called_once()
+        self.assertTrue(run.call_args.kwargs["check"])
+        return run.call_args.args[0], run.call_args.kwargs["env"]
+
+    def test_runs_the_packaged_script_with_the_packaged_builder(self):
+        command, env = self.run_script(pathlib.Path("/tmp/anyloc.engine"))
+        self.assertEqual(command, ["bash", os.path.join(PACKAGED_ANYLOC, "build_anyloc_engine.sh"),
+                                   os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder"),
+                                   os.path.join(PACKAGED_ANYLOC, "reference_image.png"), "/tmp/anyloc.engine"])
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], os.path.dirname(uv.find_uv_bin()))
+
+    def test_passes_the_work_folder_to_keep(self):
+        command, _ = self.run_script("anyloc.engine", pathlib.Path("/data/anyloc"))
+        self.assertEqual(command[4:], ["anyloc.engine", "/data/anyloc"])
 
 
 @unittest.skipUnless(os.path.isdir(KITTI_07_DIR), f"needs real imagery at {KITTI_07_DIR}")
