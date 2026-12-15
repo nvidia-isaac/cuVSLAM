@@ -49,4 +49,8 @@ docker run --rm --label "cuvslam.runner=${RUNNER_NAME:-local}" $TTY_FLAG \
     CUVSLAM_BUILD_DIR=/output/build SKBUILD_BUILD_DIR=/tmp/skbuild \
       pip install /cuvslam/python/
     sphinx-build -W -b html /cuvslam/python/docs /output/docs/python
+
+    # The generated HTML carries third-party JavaScript, CSS and fonts; their
+    # licenses ship next to it, in the docs bundle and the published pages.
+    cp /cuvslam/LICENSE /cuvslam/doc/THIRD_PARTY_NOTICES.txt /output/docs/
   '
