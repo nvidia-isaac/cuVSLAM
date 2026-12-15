@@ -134,7 +134,8 @@ def _release_asset(spec: dict[str, Any]) -> tuple[str, str]:
         headers={"Accept": "application/vnd.github+json", "User-Agent": "cuvslam-trajectory-skill"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        # The URL is a fixed https://api.github.com address, so no file: or custom scheme can reach urlopen.
+        with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
             release = json.load(response)
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"could not read cuVSLAM release metadata: {exc}") from exc
