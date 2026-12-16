@@ -67,7 +67,7 @@ jobs:
     name: "Build + Test (x86_64)"
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [gpu]
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       EXTRA_CMAKE_ARGS: "-DCMAKE_CUDA_ARCHITECTURES=native"
     steps:
