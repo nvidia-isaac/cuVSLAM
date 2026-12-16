@@ -164,7 +164,11 @@ std::optional<int> ParseCommandLine(int argc, const char* const* argv, std::stri
     if (inline_value) {
       raw = std::string(*inline_value);
     } else if (type == Type::kBool) {
+      // --flag alone is true; --flag true and --flag false take the value that follows.
       raw = "true";
+      if (i + 1 < argc && (std::string_view(argv[i + 1]) == "true" || std::string_view(argv[i + 1]) == "false")) {
+        raw = argv[++i];
+      }
     } else if (i + 1 < argc) {
       raw = argv[++i];
     } else {

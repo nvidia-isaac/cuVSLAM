@@ -206,8 +206,9 @@ inline constexpr params::FieldInfo kSettingsFields[] = {
         .Tier(params::Tier::kPublic)
         .Doc("A longer time between frames logs a warning."),
     params::Field<&Settings::debug_dump_directory>("debug_dump_directory")
+        .OutputPath()
         .Tier(params::Tier::kDeveloper)
-        .Doc("Dumps the input data and the parameters there in EDEX format."),
+        .Doc("Dumps the input data and the parameters there in EDEX format, replacing the directory."),
     params::Field<&Settings::debug_imu_mode>("debug_imu_mode")
         .Tier(params::Tier::kDeveloper)
         .Doc("Integrates the IMU only, without visual tracking."),

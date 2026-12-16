@@ -143,7 +143,7 @@ estimate too far for a search around it, which is the loop this mode is for, and
 `LSIGrid::MakeLandmarkQualityFunc`, which decides what a full cell drops. A rejected candidate is usually a place the
 camera is not at, so what its attempt failed to find says nothing about the landmarks there, and it is not reported.
 
-With `AnyLoc` on its FP16 TensorRT engine, over three runs of each mode on KITTI 00-10 with `max_map_size` 0, the
+With `AnyLoc` on its FP16 TensorRT engine, over three runs of each mode on KITTI 00-10 with `slam.max_pose_graph_nodes` 0, the
 mean translation error is 0.759% against 0.747% for the LSI mode and the mean absolute trajectory error 1.92 m
 against 1.98 m, as it was when DINOv2 ran in fp32 on ONNX Runtime (0.756% and 1.93 m). Neither mode is deterministic
 from run to run (KITTI-02's ATE ranged from 2.3 to 5.2 m in the LSI mode alone, and from 2.4 to 5.3 m with
@@ -168,7 +168,7 @@ against 0.99%), within the overlap of their run-to-run ranges. Two costs come wi
 - **A bounded map forgets the places it would close loops to.** When the pose graph exceeds
   `slam.max_pose_graph_nodes`, merged-away nodes take their pictures with them, while their landmarks move to the
   surviving node. Long sequences therefore keep fewer places to recognize than landmarks to verify against; set
-  `max_map_size` to 0 when comparing the two modes.
+  `slam.max_pose_graph_nodes` to 0 when comparing the two modes.
 - **Each candidate is verified from its node's pose only.** `LocalizeInMap` probes a small grid around the same kind of
   candidate (`Localizer::UseRecognizedPlaceProbes`), because a node is a keyframe spacing away from the camera; doing
   that here would cost several verifications per candidate, on top of a mode that is already the slow one.
@@ -211,7 +211,7 @@ landmarks, which means it needs the SLAM map. That split is wired up as:
 - **After `LocalizeInMap` the session maps into the loaded map.** Its new keyframes join `RecognizePlaceByFrame`'s
   search, the localization keyframe first, so a query can match a frame of this session; and the loop closure filter
   for the recent past judges loaded places by their saved timestamps. `LocalizeInMap` refuses a map with more nodes
-  than the session's `max_map_size`.
+  than the session's `slam.max_pose_graph_nodes`.
 - **Nothing detects the kidnapping.** The two-stage protocol — run recognition continuously, and when its answer
   disagrees with the current SLAM pose for several consecutive frames, or when there is no SLAM pose yet, call
   `LocalizeInMap` without a guess and continue tracking in the map it swaps in — is left to the caller.

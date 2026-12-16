@@ -60,7 +60,23 @@ std::vector<ParamValue> ToParamValues(const params::ValueSet& values) {
 
 params::SetResult SetOrThrow(const params::FieldInfo* fields, void* object, const std::vector<ParamValue>& values,
                              params::Stage stage) {
-  params::SetResult result = params::Set(ParamIndex(), fields, object, ToValueSet(values), stage);
+  // The values apply in order, so a value that isn't JSON text stops them there: the ones before it still apply.
+  params::ValueSet parsed;
+  parsed.reserve(values.size());
+  std::string parse_error;
+  for (const ParamValue& param : values) {
+    Json::Value value;
+    std::string error;
+    if (!params::ParseJson(param.value, &value, &error)) {
+      parse_error = param.key + ": the value is not JSON text: " + error;
+      break;
+    }
+    parsed.emplace_back(param.key, std::move(value));
+  }
+  params::SetResult result = params::Set(ParamIndex(), fields, object, parsed, stage);
+  if (result.error.empty()) {
+    result.error = parse_error;
+  }
   if (!result.error.empty()) {
     // While an object is created, nothing stays applied: the object is not created.
     throw std::invalid_argument(stage == params::Stage::kRunning ? params::Describe(result) : result.error);

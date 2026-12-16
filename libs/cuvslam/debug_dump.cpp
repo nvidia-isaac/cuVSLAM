@@ -35,6 +35,8 @@
 #include "sof/image_manager.h"
 
 #include "cuvslam/internal.h"
+#include "cuvslam/param_catalog.h"
+#include "params/registry.h"
 #include "params/value_set.h"
 #include "version.h"
 
@@ -172,11 +174,16 @@ void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, c
     dst_imu["frequency"] = rig.imus[0].frequency;
   }
 
-  // Every odometry parameter, so that ResolveParams() with this EDEX file reproduces the run.
+  // Every odometry parameter, so that ResolveParams() with this EDEX file reproduces the odometry settings of the run.
+  // An output path, such as this dump's own directory, says where the run wrote, so a replay must not restore it.
   {
     Json::Value& dst_params = root[0]["params"];
     dst_params = Json::Value(Json::objectValue);
     for (const ParamValue& param : params) {
+      const params::Entry* entry = params::FindEntry(ParamIndex().Entries(), param.key);
+      if (entry != nullptr && entry->field->output_path) {
+        continue;
+      }
       Json::Value value;
       std::string error;
       if (params::ParseJson(param.value, &value, &error)) {

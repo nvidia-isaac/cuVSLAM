@@ -31,7 +31,8 @@ void StateMachine::reset() {
 }
 
 bool StateMachine::ready_to_init(int64_t ts_ns, size_t min_num_kf_for_gravity, int64_t min_time_period_ns) const {
-  if (keyframe_timeline_.size() < min_num_kf_for_gravity) {
+  // Gravity needs a keyframe, even with min_num_kf_for_gravity 0.
+  if (keyframe_timeline_.empty() || keyframe_timeline_.size() < min_num_kf_for_gravity) {
     return false;
   }
   if (ts_ns - keyframe_timeline_.front() < min_time_period_ns) {

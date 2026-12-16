@@ -41,6 +41,12 @@ void MonoSOFGPU::launch(ImageContextPtr curr_image, const ImageContextPtr &prev_
   }
   const size_t n = tracks_.size();
   const auto max_search_radius = static_cast<float>(intrinsics_.getResolution().x());
+  // The track count follows num_desired_tracks, which can change while tracking, so the buffers grow to fit it. The
+  // previous frame's copies finished in collect().
+  if (tracks_data.size() < n) {
+    tracks_data.resize(n);
+    retrack_data.resize(n);
+  }
 
   for (unsigned k = 0; k < n; ++k) {
     const Track &track = tracks_[k];

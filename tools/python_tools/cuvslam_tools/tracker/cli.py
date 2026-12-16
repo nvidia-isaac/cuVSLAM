@@ -366,9 +366,12 @@ def add_loop_closure_arguments(parser: argparse.ArgumentParser) -> None:
 def validate_loop_closure_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace,
                                     require_use_slam: bool = True) -> None:
     """Reject unusable loop closure flags with parser.error() before tracking starts."""
-    if args.loop_closure_mode == "vpr" and not args.use_vpr:
+    # A profile or --set can turn place recognition on with slam.vpr_options.enabled; SLAM then checks the parameters
+    # in effect.
+    params_may_enable_vpr = bool(getattr(args, "profile", None) or getattr(args, "set", None))
+    if args.loop_closure_mode == "vpr" and not args.use_vpr and not params_may_enable_vpr:
         parser.error("--loop_closure_mode vpr needs place recognition; set --use_vpr true")
-    if args.vpr_vocabulary_path and not args.use_vpr:
+    if args.vpr_vocabulary_path and not args.use_vpr and not params_may_enable_vpr:
         parser.error("--vpr_vocabulary_path needs place recognition; set --use_vpr true")
     if require_use_slam and not args.use_slam and (args.loop_closure_mode != "lsi" or args.use_vpr):
         parser.error("--loop_closure_mode and --use_vpr only affect SLAM; add --use_slam true")

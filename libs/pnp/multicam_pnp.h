@@ -75,7 +75,7 @@ inline constexpr params::FieldInfo kPNPSettingsFields[] = {
         .Tier(params::Tier::kFineTunable)
         .Doc("Whether to filter and sort observations to max_obs_per_camera, oldest tracks first."),
     params::Field<&PNPSettings::max_obs_per_camera>("max_obs_per_camera")
-        .Range(0, 100000)
+        .Range(1, 100000)
         .Tier(params::Tier::kFineTunable)
         .Doc("Maximum observations fed to the solver per camera."),
     params::Field<&PNPSettings::point_z_thresh>("point_z_thresh")

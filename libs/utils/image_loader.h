@@ -34,6 +34,7 @@ inline constexpr params::FieldInfo kImageLoadOptionsFields[] = {
     params::Field<&ImageLoadOptions::cache_uncompressed>("cache_uncompressed")
         .Doc("Cache decoded PNG images next to them."),
     params::Field<&ImageLoadOptions::depth_scale_factor>("depth_scale_factor")
+        .Range(1e-6, 1e12)
         .Doc("A 16-bit PNG depth value divided by this is meters."),
 };
 static_assert(params::FieldCount<ImageLoadOptions>() == std::size(kImageLoadOptionsFields));

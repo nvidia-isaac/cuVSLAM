@@ -9,15 +9,18 @@ gflags.
 ### Added
 
 - A parameter registry. Every tunable value has a key whose first segment names its component, such as
-  `odometry.odometry_mode`, `odometry.sof.num_desired_tracks` or `slam.max_pose_graph_nodes`. After the component, a
-  key follows the structs to the value by their C++ member names, with no aliases. `SetParams()` and `GetParams()`
-  change and read them; `SetParams()` changes only dynamic parameters: `odometry.sof.num_desired_tracks`,
-  `odometry.kf.survivor_from_last`, `odometry.kf.max_timedelta_between_kfs_s`, `odometry.sba.*` except
-  `num_inertial_fixed_sba_frames`, and `odometry.sm.*`. `ResolveParams()` merges the `"params"` object of an EDEX
-  header or a dataset .cfg file, JSON profiles and `key=value` strings; `GetParamSchema()` describes every key. Python
-  has the same calls: `params`, `set_params`, `get_params`, `cuvslam.resolve_params()`, `cuvslam.param_schema()`, and
-  `cuvslam.utils.add_param_arguments()` for the tools' `--profile`, `--set` and `--help-params` options
-- A debug dump writes the odometry parameters into its EDEX header, so `ResolveParams()` with the dump replays the run
+  `odometry.odometry_mode`, `odometry.sof.num_desired_tracks` or `slam.max_pose_graph_nodes`. After the component come
+  its groups, such as `sof` for the feature tracker, then the member's C++ name, with no aliases. `SetParams()` and
+  `GetParams()` change and read them; `SetParams()` changes only dynamic parameters:
+  `odometry.sof.num_desired_tracks`, `odometry.kf.survivor_from_last`, `odometry.kf.max_timedelta_between_kfs_s`,
+  `odometry.sba.*` except `async` and `num_inertial_fixed_sba_frames`, and `odometry.sm.*`. `ResolveParams()` merges
+  the `"params"` object of an EDEX header or a dataset .cfg file, JSON profiles and `key=value` strings, and rejects a
+  dataset file that sets an output location, `odometry.debug_dump_directory` or `slam.map_path`; `GetParamSchema()`
+  describes every key. Python has the same calls: `params`, `set_params`, `get_params`, `cuvslam.resolve_params()`,
+  `cuvslam.param_schema()`, and `cuvslam.utils.add_param_arguments()` for the tools' `--profile`, `--set` and
+  `--help-params` options
+- A debug dump writes the odometry parameters into its EDEX header, except its own directory, so `ResolveParams()`
+  with the dump restores the odometry settings of the run. The SLAM parameters are not written
 
 ### Changed
 

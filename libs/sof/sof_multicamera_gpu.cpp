@@ -98,6 +98,11 @@ void MultiSOFGPU::LaunchTrackingPrimaryToSecondary(CameraId primary_id, CameraId
   auto& uvL = pair.uvL;
   auto& cands = pair.cands;
   auto& winners = pair.winners;
+  // The track count follows num_desired_tracks, which can change while tracking, so the buffer grows to fit it. The
+  // previous frame's copies finished when its results were collected.
+  if (tracks_data.size() < n) {
+    tracks_data.resize(n);
+  }
   uvL.resize(n);
   cands.resize(n);  // inner vectors retain their allocation across frames
   // `assign` rather than `resize`: guarantees every slot starts as a zero-init `TrackData`, so a

@@ -38,6 +38,7 @@ VprVocabularyBuilder::VprVocabularyBuilder(const std::vector<ParamValue>& params
   CheckVocabularyFit(settings.vpr_options);
   slam::vpr::VprOptions options = settings.vpr_options;
   options.enabled = true;
+  options.vocabulary_path.clear();  // the builder fits a new vocabulary; Save() takes the file to write
   impl->builder = std::make_unique<slam::vpr::VocabularyBuilder>(options);
 }
 

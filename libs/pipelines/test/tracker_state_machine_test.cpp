@@ -178,6 +178,26 @@ TEST(StateMachineTest, ResetEventDropsToUninitialized) {
   EXPECT_EQ(sm.state(), StateMachine::State::Uninitialized);
 }
 
+// With no keyframe minimum, a frame that is not a keyframe still leaves nothing to initialize gravity from.
+TEST(StateMachineTest, NoKeyframeMinimumWaitsForAKeyframe) {
+  StateMachine sm;
+  StateMachineSettings s;
+  SetSmallSettings(s);
+  s.min_num_kf_for_gravity.Set(0);
+  s.min_time_period_ns.Set(0);
+  CallbackCounter cb(/*result=*/true);
+  sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
+
+  sm.on_event(StateMachine::Event::Reset, 0, /*is_keyframe=*/false, s);
+  sm.on_event(StateMachine::Event::FrameOk, kFrameDt, /*is_keyframe=*/false, s);
+  EXPECT_EQ(sm.state(), StateMachine::State::Uninitialized);
+  EXPECT_EQ(cb.calls(), 0);
+
+  sm.on_event(StateMachine::Event::FrameOk, 2 * kFrameDt, /*is_keyframe=*/true, s);
+  EXPECT_EQ(sm.state(), StateMachine::State::Ok);
+  EXPECT_EQ(cb.calls(), 1);
+}
+
 TEST(StateMachineTest, PeriodicGravityRefinementWhenOk) {
   StateMachine sm;
   StateMachineSettings s;

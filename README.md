@@ -203,7 +203,7 @@ combinations require an [installation from source](#install-from-source).
   Toolkit from JetPack). When installed, they take precedence over a system CUDA Toolkit, unless another module has
   already loaded these libraries.
 
-Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
+Visual place recognition (`slam.vpr_options.enabled`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
 the engine), not included in the wheels. The rest of cuVSLAM runs without it. Install it separately, or with the
 `tensorrt` extra (x86_64 and Jetson Thor). Then build the AnyLoc engine for your GPU once with
 `cuvslam.build_anyloc_engine(path)`. It downloads the DINOv2 model and exports it first, with the

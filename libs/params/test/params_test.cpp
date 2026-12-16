@@ -301,6 +301,11 @@ TEST(ResolverTest, ParsesSetValuesByTheKeysType) {
   EXPECT_EQ(value, Json::Value(true));
   EXPECT_FALSE(ParseSet(index, "test.nope=1", &key, &value, &error));
   EXPECT_FALSE(ParseSet(index, "test.count", &key, &value, &error));
+  // A typo after a value is an error, not the value before it.
+  EXPECT_FALSE(ParseSet(index, "test.flag=truee", &key, &value, &error));
+  EXPECT_FALSE(ParseSet(index, "test.count=1 2", &key, &value, &error));
+  ASSERT_TRUE(ParseSet(index, "test.count= 7 ", &key, &value, &error)) << error;
+  EXPECT_EQ(value, Json::Value(7));
 }
 
 TEST(ResolverTest, AppliesEveryLayerInOrder) {
@@ -391,11 +396,15 @@ TEST(CommandLineTest, RejectsWhatItCannotParse) {
     CommandLine params;
     EXPECT_EQ(Parse(args, &options, &params), std::optional<int>(1)) << args[0];
   }
-  // Arguments that are not flags are the tool's to check; without a CommandLine they are errors.
+  // Arguments that are not flags are the tool's to check; without a CommandLine they are errors. A bool flag takes a
+  // true or false that follows it, so that is not an argument.
   ToolOptions with_arguments;
   CommandLine arguments;
-  EXPECT_EQ(Parse({"x.edex", "--verbose", "false"}, &with_arguments, &arguments), std::nullopt);
-  EXPECT_EQ(arguments.arguments, (std::vector<std::string>{"x.edex", "false"}));
+  EXPECT_EQ(Parse({"x.edex", "--verbose", "false", "y"}, &with_arguments, &arguments), std::nullopt);
+  EXPECT_EQ(arguments.arguments, (std::vector<std::string>{"x.edex", "y"}));
+  EXPECT_FALSE(with_arguments.verbose);
+  EXPECT_EQ(Parse({"--verbose", "x.edex"}, &with_arguments, &arguments), std::nullopt);
+  EXPECT_TRUE(with_arguments.verbose);
   ToolOptions without_arguments;
   EXPECT_EQ(Parse({"x.edex"}, &without_arguments, nullptr, nullptr), std::optional<int>(1));
   // Without a help function the tool takes no library parameters.

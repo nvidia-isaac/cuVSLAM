@@ -15,7 +15,7 @@ install. On x86_64 and Jetson Thor, the `cuda` extra installs them from PyPI ins
 pip install "cuvslam-cu12[cuda]"
 ```
 
-Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10. The rest of cuVSLAM runs without it. Install it
+Visual place recognition (`slam.vpr_options.enabled`, AnyLoc) also needs TensorRT 10. The rest of cuVSLAM runs without it. Install it
 separately, or on x86_64 and Jetson Thor with the `tensorrt` extra. Then build the AnyLoc engine for your GPU once:
 
 ```bash

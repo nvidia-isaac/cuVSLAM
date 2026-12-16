@@ -78,6 +78,7 @@ inline constexpr params::EnumName kLoopClosureSolverTypeNames[] = {
 
 inline constexpr params::FieldInfo kAsyncSlamOptionsFields[] = {
     params::Field<&AsyncSlamOptions::map_path>("map_path")
+        .OutputPath()
         .Tier(params::Tier::kPublic)
         .Doc("Keeps the map on disk (LMDB) at this path, overwriting it; empty keeps it in memory."),
     params::Field<&AsyncSlamOptions::use_gpu>("use_gpu")

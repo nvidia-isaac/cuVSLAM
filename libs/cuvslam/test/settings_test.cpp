@@ -201,6 +201,15 @@ TEST(Params, SetParamsChangesOnlyDynamicKeys) {
   });
   EXPECT_NE(message.find("Applied before it: odometry.sba.num_sba_frames"), std::string::npos) << message;
   EXPECT_EQ(ValueOf(odometry.GetParams(), "odometry.sba.num_sba_frames"), "9");
+
+  // A value that isn't JSON text stops the values there too: the ones before it stay applied.
+  const std::string not_json = InvalidArgumentMessage([&] {
+    odometry.SetParams({{"odometry.sba.num_sba_frames", "8"}, {"odometry.sba.num_sba_iterations", "{"}});
+  });
+  EXPECT_NE(not_json.find("odometry.sba.num_sba_iterations: the value is not JSON text"), std::string::npos)
+      << not_json;
+  EXPECT_NE(not_json.find("Applied before it: odometry.sba.num_sba_frames"), std::string::npos) << not_json;
+  EXPECT_EQ(ValueOf(odometry.GetParams(), "odometry.sba.num_sba_frames"), "8");
 }
 
 // Lowering num_desired_tracks below the tracks still alive while odometry runs selects no new tracks.
@@ -245,8 +254,30 @@ TEST(Params, ResolveParamsMergesSourcesInOrder) {
   EXPECT_EQ(ValueOf(params, "odometry.sof.tracker"), "\"klt\"");
   EXPECT_EQ(ValueOf(params, "slam.max_pose_graph_nodes"), "20");
 
+  sources.profiles.clear();  // the profile is gone, so only the unknown key can fail
   sources.sets = {"odometry.sof.no_such_key=1"};
-  EXPECT_THROW(cuvslam::ResolveParams(sources), std::invalid_argument);
+  const std::string message = InvalidArgumentMessage([&] { cuvslam::ResolveParams(sources); });
+  EXPECT_NE(message.find("odometry.sof.no_such_key: unknown key"), std::string::npos) << message;
+}
+
+// A dataset file describes its data, so it cannot choose where cuVSLAM writes, or what a dump directory replaces.
+TEST(Params, DatasetFilesCannotSetOutputPaths) {
+  const std::filesystem::path edex = std::filesystem::temp_directory_path() / "cuvslam_settings_test_output.edex";
+  for (const std::string key : {"odometry.debug_dump_directory", "slam.map_path"}) {
+    {
+      std::ofstream file(edex);
+      file << R"([{"version": "0.9", "params": {")" << key << R"(": "/nonexistent/out"}}])";
+    }
+    cuvslam::ParamSources sources;
+    sources.edex = edex.string();
+    const std::string message = InvalidArgumentMessage([&] { cuvslam::ResolveParams(sources); });
+    EXPECT_NE(message.find(key + ": names an output location"), std::string::npos) << message;
+
+    sources.edex.clear();
+    sources.sets = {key + "=/nonexistent/out"};  // the caller can
+    EXPECT_EQ(ValueOf(cuvslam::ResolveParams(sources), key), "\"/nonexistent/out\"");
+  }
+  std::filesystem::remove(edex);
 }
 
 TEST(Params, SchemaDescribesEveryKey) {

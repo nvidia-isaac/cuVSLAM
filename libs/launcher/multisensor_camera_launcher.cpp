@@ -38,8 +38,9 @@ void MultisensorCameraLauncher::SetupTracker([[maybe_unused]] const odom::Settin
   odom::Settings& effective = settings_;
   odom::MultisensorSettings& ms = effective.multisensor_settings;
 
-  // An inertial sba_mode without --multisensor_use_imu asks for IMU fusion too.
-  ms.with_imu = setup_.options.multisensor_use_imu || effective.sba_settings.mode == sba::InertialCPU ||
+  // The rig has an IMU when the caller says so, through the settings or --multisensor_use_imu; an inertial sba_mode
+  // asks for IMU fusion too.
+  ms.with_imu = ms.with_imu || setup_.options.multisensor_use_imu || effective.sba_settings.mode == sba::InertialCPU ||
                 effective.sba_settings.mode == sba::InertialGPU;
 
   // Sync depth_camera_ids with the FIG/ingestion source of truth (resolved once in the base ctor).

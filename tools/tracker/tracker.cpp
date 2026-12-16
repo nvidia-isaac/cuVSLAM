@@ -164,6 +164,10 @@ int main(int argC, char** ppArgV) {
                                                                     &command_line, launcher::ParamHelp)) {
     return *exit_code;
   }
+  if (!command_line.arguments.empty()) {
+    std::cout << "Unexpected argument: " << command_line.arguments.front() << "\n" << kUsage << std::endl;
+    return EXIT_FAILURE;
+  }
   std::string params_error;
   if (!params::ApplyCommandLine(
           launcher::ParamIndex(), command_line,

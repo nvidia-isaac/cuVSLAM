@@ -120,6 +120,17 @@ class TestParams(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "set at start"):
             odometry.set_params({"odometry.use_gpu": False})
 
+    def test_set_params_applies_the_values_before_one_that_does_not_convert(self):
+        odometry = vslam.Odometry(self.rig, OFFLINE_ODOMETRY)
+        for tracks, bad in ((600, float("nan")), (700, object())):
+            with self.subTest(bad=bad):
+                with self.assertRaises((ValueError, TypeError)):
+                    odometry.set_params({"odometry.sof.num_desired_tracks": tracks, "odometry.sba.num_sba_frames": bad})
+                self.assertEqual(odometry.get_params()["odometry.sof.num_desired_tracks"], tracks)
+        # An error among the values before it is reported first.
+        with self.assertRaisesRegex(ValueError, "set at start"):
+            odometry.set_params({"odometry.use_gpu": False, "odometry.sba.num_sba_frames": float("nan")})
+
     def test_tracker_routes_keys_by_component(self):
         tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline,
                                 params={"odometry.sof.num_desired_tracks": 300, "slam.max_pose_graph_nodes": 40})

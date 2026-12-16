@@ -57,6 +57,21 @@ bool CheckKeys(const std::vector<Entry>& index, const ValueSet& values, const st
   return true;
 }
 
+// A dataset file describes its data; where cuVSLAM writes, and what it deletes there, is the caller's choice.
+bool CheckDatasetKeys(const std::vector<Entry>& index, const ValueSet& values, const std::string& source,
+                      std::string* error) {
+  if (!CheckKeys(index, values, source, error)) {
+    return false;
+  }
+  for (const auto& [key, value] : values) {
+    if (FindEntry(index, key)->field->output_path) {
+      *error = source + ": " + key + ": names an output location, which a dataset file cannot set; use --set";
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 bool ParseSet(const std::vector<Entry>& index, std::string_view text, std::string* key, Json::Value* value,
@@ -90,14 +105,14 @@ bool Resolve(const Catalog& catalog, const Sources& sources, ValueSet* values, s
   ValueSet merged;
   if (!sources.edex.empty()) {
     ValueSet layer;
-    if (!ReadParamsSection(sources.edex, true, &layer, error) || !CheckKeys(index, layer, sources.edex, error)) {
+    if (!ReadParamsSection(sources.edex, true, &layer, error) || !CheckDatasetKeys(index, layer, sources.edex, error)) {
       return false;
     }
     Merge(&merged, layer);
   }
   if (!sources.cfg.empty()) {
     ValueSet layer;
-    if (!ReadParamsSection(sources.cfg, false, &layer, error) || !CheckKeys(index, layer, sources.cfg, error)) {
+    if (!ReadParamsSection(sources.cfg, false, &layer, error) || !CheckDatasetKeys(index, layer, sources.cfg, error)) {
       return false;
     }
     Merge(&merged, layer);

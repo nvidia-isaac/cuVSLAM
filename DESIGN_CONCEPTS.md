@@ -20,10 +20,13 @@ override structs or string lookups on the hot path.
 
 - Each component has one settings struct that holds every value: `odom::Settings` for
   odometry, `slam::AsyncSlamOptions` for SLAM. There is no separate `Config` struct.
-- Keys start with their component, then follow the structs to the member, by its C++
-  name: `odometry.sof.box3_prefilter` is `odom::Settings::sof_settings.box3_prefilter`,
-  `slam.vpr_options.enabled` is `slam::AsyncSlamOptions::vpr_options.enabled`. There are no
-  aliases.
+- Keys start with their component, then name the groups the table declares, such as `sof`
+  for `sof_settings`, and end with the member's C++ name: `odometry.sof.box3_prefilter` is
+  `odom::Settings::sof_settings.box3_prefilter`, `slam.vpr_options.enabled` is
+  `slam::AsyncSlamOptions::vpr_options.enabled`. There are no aliases.
+- A string member that names where cuVSLAM writes, such as `odometry.debug_dump_directory`,
+  is declared with `.OutputPath()`: an EDEX or .cfg file cannot set it, and a debug dump does
+  not record it.
 - A member of type `params::Param<T>` is **dynamic**: a relaxed atomic that `SetParams()`
   may change at any time. A plain member is **set at start**.
 - Components keep a `const` reference to the live settings. A reader reads each dynamic
@@ -130,7 +133,7 @@ When a solver needs another settings category, add a reference to
 |---|---|---|---|
 | **Configuration** | GPU on/off, odometry mode, data export, such as `odometry.use_gpu` | A plain member of the component's settings struct, tier `public` | At construction, through `params` |
 | **Set-at-start parameter** | `odometry.sof.ransac_filter`, `odometry.vo_pnp.max_iteration` | A plain member of a settings struct with a table entry | At construction, through `params` |
-| **Dynamic parameter** | `odometry.sof.num_desired_tracks`, `odometry.sba.*`, `odometry.sm.*` | A `params::Param<T>` member | Any time, through `SetParams()` |
+| **Dynamic parameter** | `odometry.sof.num_desired_tracks`, `odometry.kf.*`, `odometry.sm.*`, `odometry.sba.*` except the set-at-start `async` and `num_inertial_fixed_sba_frames` | A `params::Param<T>` member | Any time, through `SetParams()` |
 
 `cuvslam::GetParamSchema()` (Python `cuvslam.param_schema()`) lists every key with its type,
 default, range, tier (`public`, `fine_tunable` or `developer`) and whether it is dynamic.

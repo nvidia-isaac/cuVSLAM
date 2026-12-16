@@ -27,8 +27,8 @@ namespace cuvslam::params {
 
 // Where parameter values come from, in the order they apply; a later source wins for the same key.
 struct Sources {
-  std::string edex;                   // an EDEX file; its header's optional "params" object is read
-  std::string cfg;                    // a dataset .cfg file; its optional top-level "params" object is read
+  std::string edex;  // an EDEX file; its header's optional "params" object is read, without output paths
+  std::string cfg;   // a dataset .cfg file; its optional top-level "params" object is read, without output paths
   std::vector<std::string> profiles;  // profile files: flat or nested JSON, applied in order
   std::vector<std::string> sets;      // "key=value" strings, applied in order after the profiles
 };

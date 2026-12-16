@@ -25,6 +25,7 @@ namespace cuvslam::params {
 bool ParseJson(std::string_view text, Json::Value* value, std::string* error) {
   Json::CharReaderBuilder builder;
   builder["collectComments"] = false;
+  builder["failIfExtra"] = true;  // "truee" or "1 2" is a typo, not true or 1
   const std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
   std::string errors;
   if (!reader->parse(text.data(), text.data() + text.size(), value, &errors)) {

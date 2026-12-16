@@ -86,7 +86,8 @@ struct FieldInfo {
   Type type = Type::kDerived;
   Tier tier = Tier::kDeveloper;
   bool dynamic = false;
-  double type_min = 0;  // the limits of the C++ type, for numbers
+  bool output_path = false;  // names where cuVSLAM writes; a dataset file cannot set it
+  double type_min = 0;       // the limits of the C++ type, for numbers
   double type_max = 0;
   bool has_range = false;
   double min = 0;
@@ -301,6 +302,14 @@ public:
   constexpr FieldBuilder Doc(std::string_view doc) const {
     FieldBuilder next = *this;
     next.info_.doc = doc;
+    return next;
+  }
+  // The value names where cuVSLAM writes, such as a directory it replaces. Only the caller sets it, never the "params"
+  // of a dataset file, and a debug dump does not record it.
+  constexpr FieldBuilder OutputPath() const {
+    static_assert(std::is_same_v<V, std::string>, "OutputPath needs a string field");
+    FieldBuilder next = *this;
+    next.info_.output_path = true;
     return next;
   }
   // The names of an enum's values; an enum field needs them.

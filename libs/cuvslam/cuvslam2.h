@@ -90,6 +90,8 @@ struct ParamValue {
  *
  * The sources apply in this order, and a later one wins for the same key.
  */
+/// The EDEX and .cfg files describe a dataset, so they cannot set where cuVSLAM writes:
+/// `odometry.debug_dump_directory` and `slam.map_path` come only from profiles, `sets` or the caller.
 struct ParamSources {
   std::string edex;                   ///< EDEX file; the optional `"params"` object of its header is read
   std::string cfg;                    ///< dataset .cfg file; its optional top-level `"params"` object is read

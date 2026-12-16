@@ -739,6 +739,11 @@ bool trackEdexDataSet(const std::string& edex_name, const std::vector<ParamValue
     while (save_status == SaveMapStatus::IN_PROGRESS) {
       std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+    if (save_status != SaveMapStatus::SAVED) {
+      // For example with slam.map_path, where SLAM writes its map in place and makes no separate copy.
+      std::cout << "Failed to save the map to " << output_map_name << std::endl;
+      return false;
+    }
 
     std::vector<PoseStamped> kf_poses;
     slam->GetAllSlamPoses(kf_poses, ParamJson(slam->GetParams(), "slam.max_pose_graph_nodes").asUInt());
@@ -788,5 +793,11 @@ int main(int arg_c, char** arg_v) {
     return EXIT_FAILURE;
   }
 
-  return trackEdexDataSet(g_options.edex, params, g_options.loc_input_map, g_options.output_map) ? 0 : 1;
+  try {
+    return trackEdexDataSet(g_options.edex, params, g_options.loc_input_map, g_options.output_map) ? 0 : 1;
+  } catch (const std::invalid_argument& e) {
+    // A parameter that doesn't fit the rig, such as a depth camera it doesn't have.
+    std::cout << e.what() << std::endl;
+    return EXIT_FAILURE;
+  }
 }

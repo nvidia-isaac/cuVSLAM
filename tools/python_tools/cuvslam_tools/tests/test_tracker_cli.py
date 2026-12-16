@@ -171,6 +171,13 @@ class TestTrackerCli(unittest.TestCase):
 
             cli.validate_loop_closure_arguments(parser, args)  # parser.error() would raise SystemExit
 
+    def test_a_profile_or_set_can_turn_place_recognition_on(self):
+        parser = _tracker_parser()
+        args = parser.parse_args(["--use_slam", "true", "--loop_closure_mode", "vpr",
+                                  "--set", "slam.vpr_options.enabled=true"])
+
+        cli.validate_loop_closure_arguments(parser, args)  # parser.error() would raise SystemExit
+
     def test_loop_closure_flags_without_slam_fail_before_tracking(self):
         for flags in (["--loop_closure_mode", "vpr", "--use_vpr", "true"], ["--use_vpr", "true"]):
             with self.subTest(flags=flags):

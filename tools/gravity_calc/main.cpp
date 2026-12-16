@@ -38,7 +38,7 @@ struct Options {
   int32_t end_frame = -1;
   double gnd = 0.00016968;
   double grw = 0.000019393;
-  double and = 0.002;
+  double accelerometer_noise_density = 0.002;  // --and
   double arw = 0.003;
   double freq = 200;
 };
@@ -48,7 +48,7 @@ inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
     cuvslam::params::Field<&Options::end_frame>("end_frame").Doc("End frame"),
     cuvslam::params::Field<&Options::gnd>("gnd").Doc("Gyroscope noise density"),
     cuvslam::params::Field<&Options::grw>("grw").Doc("Gyroscope random walk"),
-    cuvslam::params::Field<&Options::and>("and").Doc("Accelerometer noise density"),
+    cuvslam::params::Field<&Options::accelerometer_noise_density>("and").Doc("Accelerometer noise density"),
     cuvslam::params::Field<&Options::arw>("arw").Doc("Accelerometer random walk"),
     cuvslam::params::Field<&Options::freq>("freq").Doc("IMU frequency"),
 };
@@ -152,7 +152,7 @@ int main(int argC, char** ppArgV) {
         f.m_imu.transform,
         static_cast<float>(g_options.gnd),
         static_cast<float>(g_options.grw),
-        static_cast<float>(g_options.and),
+        static_cast<float>(g_options.accelerometer_noise_density),
         static_cast<float>(g_options.arw),
         static_cast<float>(g_options.freq)
     };

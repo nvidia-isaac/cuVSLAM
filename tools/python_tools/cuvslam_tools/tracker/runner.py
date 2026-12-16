@@ -403,14 +403,15 @@ def _resolve_sequence_gt_path(sequence: Dict[str, Any]) -> Optional[str]:
 
 
 def resolve_file_params(args: argparse.Namespace) -> Dict[str, Any]:
-    """Merge the "params" object of the header of the stereo.edex the dataset reader opens, --profile and --set."""
+    """Merge the "params" object of the header of the EDEX file the dataset reader opens, --profile and --set."""
     edex = args.config_path
     if not edex:
         # Where the readers look without --config_path.
         folder = os.path.dirname(args.dataset) if args.dataset.endswith('.mp4') else args.dataset
         edex = os.path.join(folder, 'stereo.edex')
     return vslam.resolve_params(
-        edex=edex if edex.endswith('.edex') and os.path.isfile(edex) else None,
+        # The readers open --config_path as EDEX whatever its suffix, so its params apply too.
+        edex=edex if os.path.isfile(edex) else None,
         profiles=getattr(args, 'profile', None) or [],
         sets=getattr(args, 'set', None) or [])
 

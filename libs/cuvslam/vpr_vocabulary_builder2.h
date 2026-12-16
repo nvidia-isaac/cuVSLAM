@@ -35,8 +35,9 @@ class CUVSLAM_API VprVocabularyBuilder {
 public:
   /**
    * Load the engine; sessions need an engine of the same network.
-   * @param[in] params `slam.vpr_options.model_path`, and `slam.vpr_options.min_training_keyframes` and
-   * `slam.vpr_options.max_training_keyframes` counted in images; the other keys are checked and ignored
+   * @param[in] params `slam.vpr_options.model_path`, `slam.vpr_options.vocabulary_size`, and
+   * `slam.vpr_options.min_training_keyframes` and `slam.vpr_options.max_training_keyframes` counted in images; the
+   * other keys, `slam.vpr_options.vocabulary_path` among them, are checked and ignored
    * @throws std::invalid_argument if a parameter is invalid, or the minimum is above the maximum
    * @throws std::runtime_error if the engine cannot be loaded, or cuVSLAM was built without TensorRT
    */

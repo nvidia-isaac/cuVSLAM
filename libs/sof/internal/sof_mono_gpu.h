@@ -58,7 +58,7 @@ public:
   void reset() final;
 
 private:
-  const size_t max_points_to_track = 1e4;
+  const size_t initial_track_capacity = 1e4;  // the buffers below grow when more tracks are alive
   const camera::ICameraModel& intrinsics_;
 
   TracksVector last_keyframe_tracks_;  // last keyframe tracks
@@ -70,8 +70,8 @@ private:
   GPULKFeatureTracker feature_tracker_;
   GPULKFeatureTracker feature_retracker_;
 
-  GPUArrayPinned<TrackData> tracks_data{max_points_to_track};
-  GPUArrayPinned<TrackData> retrack_data{max_points_to_track};
+  GPUArrayPinned<TrackData> tracks_data{initial_track_capacity};
+  GPUArrayPinned<TrackData> retrack_data{initial_track_capacity};
   Stream stream;
 
   // caches and buffers

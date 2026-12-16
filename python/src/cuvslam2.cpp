@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -93,22 +94,49 @@ const std::vector<ParamValue> kPyDefaultParams = {{"odometry.enable_observations
                                                   {"slam.enable_reading_internals", "true"}};
 
 // Python values to parameters: each value is written as JSON text.
-std::vector<ParamValue> ParamsFromDict(const std::optional<nb::dict>& params) {
+// Converts `params` in order, up to the first item that doesn't convert; `failure` gets that item's exception.
+std::vector<ParamValue> ParamsPrefixFromDict(const nb::dict& params, std::exception_ptr* failure) {
   std::vector<ParamValue> result;
-  if (!params.has_value()) {
-    return result;
-  }
   const nb::object dumps = nb::module_::import_("json").attr("dumps");
-  result.reserve(params->size());
-  for (auto [key, value] : *params) {
-    const std::string name = nb::cast<std::string>(key);
-    // JSON has no NaN or infinity; json.dumps would write them anyway, and the parser would reject the text.
-    if (nb::isinstance<nb::float_>(value) && !std::isfinite(nb::cast<double>(value))) {
-      throw std::invalid_argument(name + ": must be a finite number");
+  result.reserve(params.size());
+  for (auto [key, value] : params) {
+    try {
+      const std::string name = nb::cast<std::string>(key);
+      // JSON has no NaN or infinity; json.dumps would write them anyway, and the parser would reject the text.
+      if (nb::isinstance<nb::float_>(value) && !std::isfinite(nb::cast<double>(value))) {
+        throw std::invalid_argument(name + ": must be a finite number");
+      }
+      result.push_back(ParamValue{name, nb::cast<std::string>(dumps(value))});
+    } catch (...) {
+      *failure = std::current_exception();
+      break;
     }
-    result.push_back(ParamValue{name, nb::cast<std::string>(dumps(value))});
   }
   return result;
+}
+
+std::vector<ParamValue> ParamsFromDict(const std::optional<nb::dict>& params) {
+  if (!params.has_value()) {
+    return {};
+  }
+  std::exception_ptr failure;
+  std::vector<ParamValue> result = ParamsPrefixFromDict(*params, &failure);
+  if (failure) {
+    std::rethrow_exception(failure);
+  }
+  return result;
+}
+
+// SetParams applies the values in order and stops at the first that fails. A value that doesn't convert stops them the
+// same way: the values before it apply, and an error among them is reported first.
+template <class Object>
+void SetParamsFromDict(Object& object, const nb::dict& params) {
+  std::exception_ptr failure;
+  const std::vector<ParamValue> converted = ParamsPrefixFromDict(params, &failure);
+  object.SetParams(converted);
+  if (failure) {
+    std::rethrow_exception(failure);
+  }
 }
 
 // Parameters to a dict of Python values, in their order.
@@ -433,7 +461,9 @@ NB_MODULE(_cuvslam, m) {
       "Merge parameter values from files and ``key=value`` strings.\n\n"
       "The sources apply in this order, and a later one wins for the same key: the optional ``\"params\"`` object of "
       "the EDEX header, the optional top-level ``\"params\"`` object of the .cfg file, the profiles (flat or nested "
-      "JSON), then ``sets``. Every key is checked against all components, so a misspelled key fails here.\n\n"
+      "JSON), then ``sets``. Every key is checked against all components, so a misspelled key fails here. The EDEX "
+      "and .cfg files describe a dataset, so they cannot set where cuVSLAM writes: ``odometry.debug_dump_directory`` "
+      "and ``slam.map_path``.\n\n"
       "Parameters:\n"
       "    edex: Optional EDEX file\n"
       "    cfg: Optional dataset .cfg file\n"
@@ -443,7 +473,9 @@ NB_MODULE(_cuvslam, m) {
       "    dict: Keys and values in the order they apply, for the ``params`` argument of :class:`Odometry`, "
       ":class:`Slam` and :class:`Tracker`.\n\n"
       "Raises:\n"
-      "    ValueError: If a file can't be read, a key is unknown or a value doesn't parse.");
+      "    ValueError: If a file can't be read, a key is unknown, a value doesn't parse or a dataset file sets an "
+      "output "
+      "location.");
 
   m.def(
       "param_schema", []() -> nb::object { return nb::module_::import_("json").attr("loads")(GetParamSchema()); },
@@ -842,7 +874,7 @@ NB_MODULE(_cuvslam, m) {
           "Primary cameras are the ones where observations are always present.\n"
           "The list is required to initialize Slam.")
       .def(
-          "set_params", [](Odometry& self, const nb::dict& params) { self.SetParams(ParamsFromDict(params)); },
+          "set_params", [](Odometry& self, const nb::dict& params) { SetParamsFromDict(self, params); },
           nb::arg("params"),
           "Change parameters while odometry runs.\n\n"
           "Only dynamic parameters can change, see :func:`cuvslam.param_schema`. Values apply key by key, in order, "
@@ -1043,8 +1075,10 @@ NB_MODULE(_cuvslam, m) {
           },
           nb::arg("params") = nb::none(),
           "Load the engine of ``slam.vpr_options.model_path``; sessions need an engine of the same network. "
+          "``slam.vpr_options.vocabulary_size`` is the vocabulary's size, and "
           "``slam.vpr_options.min_training_keyframes`` and ``max_training_keyframes`` are counted in images; "
-          "the other keys are checked and ignored. Raises ValueError if a parameter is invalid or the minimum is "
+          "the other keys, ``slam.vpr_options.vocabulary_path`` among them, are checked and ignored. Raises ValueError "
+          "if a parameter is invalid or the minimum is "
           "above the maximum, and RuntimeError if the engine cannot be loaded.")
       .def_prop_ro("capacity", &VprVocabularyBuilder::GetCapacity,
                    "Most images fitted to, ``slam.vpr_options.max_training_keyframes``; spread them out")
@@ -1084,8 +1118,7 @@ NB_MODULE(_cuvslam, m) {
           "Raises TypeError if an index is not an integer in 0..255, and ValueError if the rig,\n"
           "primary_cameras or a parameter are invalid.")
       .def(
-          "set_params", [](Slam& self, const nb::dict& params) { self.SetParams(ParamsFromDict(params)); },
-          nb::arg("params"),
+          "set_params", [](Slam& self, const nb::dict& params) { SetParamsFromDict(self, params); }, nb::arg("params"),
           "Change parameters while SLAM runs. Only dynamic parameters can change; SLAM has none yet.\n\n"
           "Raises:\n"
           "    ValueError: At the first key that fails; the keys before it stay applied.")
@@ -1281,10 +1314,11 @@ NB_MODULE(_cuvslam, m) {
           "    mode: What to run, and whether to run it in the background, see :class:`cuvslam.Tracker.Mode`\n"
           "    params: Optional dict of parameter values for odometry and SLAM, such as "
           "``{'odometry.odometry_mode': 'inertial', 'slam.max_pose_graph_nodes': 500}``; ``slam.*`` keys are checked "
-          "and "
-          "skipped in the odometry-only modes. See :func:`cuvslam.resolve_params` and :func:`cuvslam.param_schema`. "
-          "Unlike C++, Python turns ``odometry.enable_observations_export``, ``odometry.enable_landmarks_export`` "
-          "and ``slam.enable_reading_internals`` on unless ``params`` turns them off."
+          "and skipped in the odometry-only modes. See :func:`cuvslam.resolve_params` and "
+          ":func:`cuvslam.param_schema`. Unlike C++, Python turns ``odometry.enable_observations_export`` and "
+          "``odometry.enable_landmarks_export`` on; ``params`` can turn them off only in the odometry-only modes, "
+          "because SLAM reads them. Python also turns ``slam.enable_reading_internals`` on unless ``params`` turns it "
+          "off."
           "\n\n"
           "Raises:\n"
           "    ValueError: If the rig or a parameter is invalid, or a parameter contradicts `mode`.")
@@ -1372,7 +1406,7 @@ NB_MODULE(_cuvslam, m) {
           "Raises:\n"
           "    ValueError: If IMU fusion is disabled or if called out of the order of timestamps.")
       .def(
-          "set_params", [](Tracker& self, const nb::dict& params) { self.SetParams(ParamsFromDict(params)); },
+          "set_params", [](Tracker& self, const nb::dict& params) { SetParamsFromDict(self, params); },
           nb::arg("params"),
           "Change parameters while the tracker runs.\n\n"
           "Sends ``odometry.*`` keys to the odometry and ``slam.*`` keys to SLAM, see :meth:`Odometry.set_params`. A "
