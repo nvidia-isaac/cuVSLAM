@@ -17,6 +17,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -87,6 +88,8 @@ TEST(AsyncSlam, LocalizeInMap_ReproduceMode_BothCallbacksCalledSynchronously) {
   const cuvslam::camera::Rig rig = MakeSingleCameraRig(camera);
   cuvslam::slam::AsyncSlamOptions options;
   options.use_gpu = false;
+  options.max_pose_graph_nodes = 0;
+  options.max_landmarks_distance = std::numeric_limits<float>::max();
   options.reproduce_mode = true;
   options.loop_closure_solver_type = cuvslam::slam::LoopClosureSolverType::kDummy;
 
@@ -122,6 +125,8 @@ TEST(AsyncSlam, LocalizeInMap_AsyncMode_GetSlamPoseRemainsFiniteWhileLocalizatio
   const cuvslam::camera::Rig rig = MakeSingleCameraRig(camera);
   cuvslam::slam::AsyncSlamOptions options;
   options.use_gpu = false;
+  options.max_pose_graph_nodes = 0;
+  options.max_landmarks_distance = std::numeric_limits<float>::max();
   options.reproduce_mode = false;
   options.loop_closure_solver_type = cuvslam::slam::LoopClosureSolverType::kDummy;
 
@@ -175,6 +180,8 @@ TEST(AsyncSlam, TrackResultCanRunWhileLocalizeInMapIsInFlight) {
 
   cuvslam::slam::AsyncSlamOptions options;
   options.use_gpu = false;
+  options.max_pose_graph_nodes = 0;
+  options.max_landmarks_distance = std::numeric_limits<float>::max();
   options.reproduce_mode = false;
   options.pose_for_frame_required = true;
   options.loop_closure_solver_type = cuvslam::slam::LoopClosureSolverType::kDummy;
@@ -243,6 +250,8 @@ TEST(AsyncSlam, CopyToDatabase_AsyncMode_EachQueuedCopyCallsItsOwnCallback) {
   const cuvslam::camera::Rig rig = MakeSingleCameraRig(camera);
   cuvslam::slam::AsyncSlamOptions options;
   options.use_gpu = false;
+  options.max_pose_graph_nodes = 0;
+  options.max_landmarks_distance = std::numeric_limits<float>::max();
   options.reproduce_mode = false;
   options.loop_closure_solver_type = cuvslam::slam::LoopClosureSolverType::kDummy;
 

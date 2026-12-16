@@ -126,7 +126,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="Distance in meters within which a recognized place counts as correct "
                              "(default: the config's success_radius_m, else 10.0).")
     parser.add_argument("--vpr_score_threshold", type=float, default=None,
-                        help="Minimum similarity in [0, 1] for a match (default: Slam.Config's).")
+                        help="Minimum similarity in [0, 1] for a match, slam.vpr_options.score_threshold "
+                             "(default: the parameter's default).")
     parser.add_argument("--vpr_model_path", type=str, default=os.environ.get("CUVSLAM_ANYLOC_ENGINE", ""),
                         help="AnyLoc TensorRT engine, built by cuvslam.build_anyloc_engine() or the anyloc_engine "
                              "CMake target (default: $CUVSLAM_ANYLOC_ENGINE).")

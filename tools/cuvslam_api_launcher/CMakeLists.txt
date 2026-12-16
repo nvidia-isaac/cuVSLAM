@@ -18,9 +18,9 @@ set(LIBS
     cuvslam
     camera_rig_edex
     edex
+    params
     utils
     profiler
-    gflags::gflags
 )
 
 setup_app(MODULE_NAME ${MODULE_NAME}

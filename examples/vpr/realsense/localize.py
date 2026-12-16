@@ -16,12 +16,12 @@
 a guess pose."""
 
 import cuvslam as vslam
-from vpr_utils import MAP_PATH, realsense_frames, slam_config
+from vpr_utils import MAP_PATH, realsense_frames, slam_params
 
 PERIOD_NS = 5 * 10**9
 
 rig, frames = realsense_frames()
-config = slam_config()
+params = slam_params()
 # Without a guess pose the radii are unused; the steps refine the pose around each recognized place
 settings = vslam.Slam.LocalizationSettings(horizontal_search_radius=8., vertical_search_radius=2.,
                                            horizontal_step=0.5, vertical_step=0.2, angular_step_rads=0.03)
@@ -41,7 +41,7 @@ try:
             place = (f'recognized the place mapped at {found.timestamp_ns / 1e9:.1f} s (score {found.score:.2f})'
                      if found is not None else f'not recognized: {request.error_message}')
         # A new session for each try: nothing tracked, no prior pose, nothing kept from the previous try
-        slam = vslam.Slam(rig, [0], config)
+        slam = vslam.Slam(rig, [0], params)
         request = slam.localize_in_map(MAP_PATH, timestamp, None, images, settings)
         pose = request.result()
         tries += 1

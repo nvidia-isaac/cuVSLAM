@@ -16,19 +16,27 @@
  */
 
 #include <cstdlib>
-
-#include "gflags/gflags.h"
+#include <optional>
+#include <string>
 
 #include "common/include_gtest.h"
 #include "common/log.h"
+#include "params/command_line.h"
 
 #ifdef USE_RERUN
 #include "rerun/config.hpp"
 #endif
 
-DEFINE_string(logger_filename, "", "Log filename");
-
 namespace test {
+
+// The options of every test binary, after the gtest flags.
+struct TestOptions {
+  std::string logger_filename;
+};
+
+inline constexpr cuvslam::params::FieldInfo kTestOptionsFields[] = {
+    cuvslam::params::Field<&TestOptions::logger_filename>("logger_filename").Doc("Log filename"),
+};
 
 // Seeds std::rand() for each test and prints a retry command on failure.
 //
@@ -77,13 +85,17 @@ int main(int argc, char** argv) {
 
   ::testing::InitGoogleTest(&argc, argv);
 
-  gflags::ParseCommandLineFlags(&argc, &argv, true);
+  test::TestOptions options;
+  if (const std::optional<int> exit_code =
+          params::ParseCommandLine(argc, argv, "Usage: <test> [gtest flags]", test::kTestOptionsFields, &options)) {
+    return *exit_code;
+  }
 
   Trace::SetVerbosity(Trace::Verbosity::Error);
-  if (!FLAGS_logger_filename.empty()) {
+  if (!options.logger_filename.empty()) {
 #ifdef CUVSLAM_LOG_ENABLE
-    std::cout << "Create spd logger: " << FLAGS_logger_filename << std::endl;
-    auto logger = log::CreateSpdlogLogger(FLAGS_logger_filename.c_str());
+    std::cout << "Create spd logger: " << options.logger_filename << std::endl;
+    auto logger = log::CreateSpdlogLogger(options.logger_filename.c_str());
     log::SetLogger(logger);
 #else  // !CUVSLAM_LOG_ENABLE
     std::cout << "No CUVSLAM_LOG_ENABLE definition. Flag -logger_filename will be ignored " << std::endl;

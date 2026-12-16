@@ -156,13 +156,12 @@ def main() -> None:
     ]
 
     # Create rig and tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        enable_observations_export=True,
-        rectified_stereo_camera=False
-    )
-    tracker = vslam.Tracker(vslam.Rig(cameras), vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.enable_observations_export": True,
+        "odometry.sof.rectified_stereo_camera": False
+    }
+    tracker = vslam.Tracker(vslam.Rig(cameras), vslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
     # Create pipeline with the device
     pipeline = dai.Pipeline(device)

@@ -86,8 +86,7 @@ void MultisensorOdometry::reset() {
 
 bool MultisensorOdometry::track(const Sources& curr_sources, const DepthSources& depth_sources,
                                 sof::Images& curr_images, const sof::Images& prev_images, const Sources& masks_sources,
-                                Isometry3T& delta, Matrix6T& static_info_exp,
-                                const TrackPerFrameSettings& per_frame_setting) {
+                                Isometry3T& delta, Matrix6T& static_info_exp) {
   const auto first_image = std::find_if(curr_images.begin(), curr_images.end(),
                                         [](const sof::ImageContextPtr& image) { return image != nullptr; });
   if (first_image == curr_images.end()) {
@@ -116,9 +115,8 @@ bool MultisensorOdometry::track(const Sources& curr_sources, const DepthSources&
   bool track_result;
   {
     TRACE_EVENT track_ev = profiler_domain_.trace_event("trackNextFrame");
-    track_result =
-        feature_tracker_->trackNextFrame(curr_sources, curr_images, prev_images, masks_sources,
-                                         predicted_world_from_rig, observations_, frame_type, per_frame_setting);
+    track_result = feature_tracker_->trackNextFrame(curr_sources, curr_images, prev_images, masks_sources,
+                                                    predicted_world_from_rig, observations_, frame_type);
   }
   if (!track_result) {
     reset();

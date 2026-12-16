@@ -18,7 +18,7 @@
 get_filename_component(_tensorrt_library_dir "${TensorRT_nvinfer_LIBRARY}" DIRECTORY)
 setup_app(MODULE_NAME anyloc_engine_builder
           SOURCES build_engine.cpp
-          LIBRARIES TensorRT::nvonnxparser TensorRT::nvinfer CUDA::cudart_static cnpy::cnpy gflags::gflags)
+          LIBRARIES TensorRT::nvonnxparser TensorRT::nvinfer CUDA::cudart_static cnpy::cnpy params)
 # DT_RPATH, unlike DT_RUNPATH, also covers the cuBLAS and cuDNN that libnvinfer_plugin loads.
 set_target_properties(anyloc_engine_builder PROPERTIES
     BUILD_RPATH "${_tensorrt_library_dir};${CUDAToolkit_LIBRARY_DIR}")

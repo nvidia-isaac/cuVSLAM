@@ -71,17 +71,16 @@ def init_cuvslam_from_zed(zed_calibration: sl.CalibrationParameters):
     cu_cameras = [create_cuvslam_camera_from_zed_params(zed_calibration.left_cam),
                   create_cuvslam_camera_from_zed_params(zed_calibration.right_cam)]
     cu_cameras[1].rig_from_camera.translation[0] = zed_calibration.get_camera_baseline()
-    cu_odom_cfg = cuvslam.Odometry.Config(async_sba=False, enable_final_landmarks_export=rich_vis,
-                                                 rectified_stereo_camera=True,
-                                                 multicam_mode=cuvslam.Odometry.MulticameraMode.Performance)
+    cu_params = {"odometry.enable_final_landmarks_export": rich_vis,
+                 "odometry.sof.rectified_stereo_camera": True,
+                 "odometry.sof.multicam_mode": "performance"}
     if enable_slam:
         cu_mode = cuvslam.Tracker.Mode.OdometryWithSlamOffline
-        cu_slam_cfg = cuvslam.Slam.Config(enable_reading_internals=True, map_cell_size=2,
-                                                 sync_mode=True, max_map_size=10000)
+        cu_params.update({"slam.enable_reading_internals": True, "slam.spatial_index_options.cell_size": 2,
+                          "slam.max_pose_graph_nodes": 10000})
     else:
         cu_mode = cuvslam.Tracker.Mode.OdometryOnlyOffline
-        cu_slam_cfg = None
-    return cuvslam.Tracker(cuvslam.Rig(cu_cameras), cu_mode, cu_odom_cfg, cu_slam_cfg)
+    return cuvslam.Tracker(cuvslam.Rig(cu_cameras), cu_mode, cu_params)
 
 
 # Generate pseudo-random colour from integer identifier for visualization

@@ -36,8 +36,8 @@ public:
   ~MonoVisualOdometry() override = default;
 
   bool track(const Sources& curr_sources, const DepthSources& depth_sources, sof::Images& curr_images,
-             const sof::Images& prev_images, const Sources& masks_sources, Isometry3T& delta, Matrix6T& static_info_exp,
-             const TrackPerFrameSettings& per_frame_setting) override;
+             const sof::Images& prev_images, const Sources& masks_sources, Isometry3T& delta,
+             Matrix6T& static_info_exp) override;
 
   void enable_stat(bool enable) override;
   const std::unique_ptr<VOFrameStat>& get_last_stat() const override;
@@ -46,7 +46,7 @@ private:
   const camera::ICameraModel& intrinsics_;
   PosePredictionModel prediction_model_;
   Isometry3T prev_world_from_rig_ = Isometry3T::Identity();
-  Settings settings_;
+  const Settings& settings_;  // live; owned by the caller
   std::unique_ptr<VOFrameStat> last_frame_stat_;
   std::unique_ptr<sof::IMonoSOF> feature_tracker_;
   std::unique_ptr<pipelines::SolverSfMMono> solver_;

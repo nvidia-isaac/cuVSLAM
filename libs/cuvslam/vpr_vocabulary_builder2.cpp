@@ -23,6 +23,7 @@
 #include "slam/vpr/vpr_vocabulary.h"
 
 #include "cuvslam/internal.h"
+#include "cuvslam/param_catalog.h"
 
 namespace cuvslam {
 
@@ -31,13 +32,12 @@ public:
   std::unique_ptr<slam::vpr::VocabularyBuilder> builder;
 };
 
-VprVocabularyBuilder::VprVocabularyBuilder(const Slam::VprSettings& settings) : impl(std::make_unique<Impl>()) {
-  CheckVocabularyFit(settings);
-  slam::vpr::VprOptions options;
+VprVocabularyBuilder::VprVocabularyBuilder(const std::vector<ParamValue>& params) : impl(std::make_unique<Impl>()) {
+  slam::AsyncSlamOptions settings;
+  SetOrThrow(slam::kAsyncSlamOptionsFields, &settings, params, params::Stage::kCreate);
+  CheckVocabularyFit(settings.vpr_options);
+  slam::vpr::VprOptions options = settings.vpr_options;
   options.enabled = true;
-  options.model_path = settings.model_path;
-  options.min_training_keyframes = settings.vocabulary_min_keyframes;
-  options.max_training_keyframes = settings.vocabulary_max_keyframes;
   impl->builder = std::make_unique<slam::vpr::VocabularyBuilder>(options);
 }
 

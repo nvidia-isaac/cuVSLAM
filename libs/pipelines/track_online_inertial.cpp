@@ -714,7 +714,7 @@ bool SolverSfMInertial::solveNextFrame(int64_t time_ns, const sof::FrameState& f
                       last_kf_preint,  // preintegration
                       obs_vector_, tr_landmarks);
     if (sba_service_) {
-      static_cast<SbaServiceBase*>(sba_service_.get())->trigger(solver_settings.sba);
+      static_cast<SbaServiceBase*>(sba_service_.get())->trigger();
     }
     if (!lost) {
       last_kf_preint = sba_imu::IMUPreintegration(prev_pose.gyro_bias, prev_pose.acc_bias);

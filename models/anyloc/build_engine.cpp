@@ -34,14 +34,35 @@
 #include "NvInfer.h"
 #include "NvOnnxParser.h"
 #include "cnpy.h"
-#include "gflags/gflags.h"
+#include "params/command_line.h"
 
-DEFINE_string(onnx, "", "ONNX model written by export_dinov2_onnx.py");
-DEFINE_string(engine, "", "Where to write the TensorRT engine");
-DEFINE_string(reference_input, "", "Network input to validate the engine on, .npy, fp32 [1, 3, H, W]");
-DEFINE_string(reference_output, "", "AnyLoc's fp32 descriptors of that input, .npy, fp32 [1, N, D]");
-DEFINE_bool(fp16, true, "Run in FP16, keeping the descriptor head in FP32");
-DEFINE_int32(workspace_mb, 1024, "Most scratch GPU memory TensorRT may use per layer while building, in MiB");
+namespace {
+
+struct Options {
+  std::string onnx;
+  std::string engine;
+  std::string reference_input;
+  std::string reference_output;
+  bool fp16 = true;
+  int32_t workspace_mb = 1024;
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::onnx>("onnx").Doc("ONNX model written by export_dinov2_onnx.py"),
+    cuvslam::params::Field<&Options::engine>("engine").Doc("Where to write the TensorRT engine"),
+    cuvslam::params::Field<&Options::reference_input>("reference_input")
+        .Doc("Network input to validate the engine on, .npy, fp32 [1, 3, H, W]"),
+    cuvslam::params::Field<&Options::reference_output>("reference_output")
+        .Doc("AnyLoc's fp32 descriptors of that input, .npy, fp32 [1, N, D]"),
+    cuvslam::params::Field<&Options::fp16>("fp16").Doc("Run in FP16, keeping the descriptor head in FP32"),
+    cuvslam::params::Field<&Options::workspace_mb>("workspace_mb")
+        .Doc("Most scratch GPU memory TensorRT may use per layer while building, in MiB"),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
 
 namespace {
 
@@ -135,15 +156,15 @@ std::unique_ptr<nvinfer1::IHostMemory> BuildEngine(Logger& logger) {
 #endif
   std::unique_ptr<nvinfer1::INetworkDefinition> network(builder->createNetworkV2(flags));
   std::unique_ptr<nvonnxparser::IParser> parser(nvonnxparser::createParser(*network, logger));
-  if (!parser->parseFromFile(FLAGS_onnx.c_str(), static_cast<int>(nvinfer1::ILogger::Severity::kWARNING))) {
+  if (!parser->parseFromFile(g_options.onnx.c_str(), static_cast<int>(nvinfer1::ILogger::Severity::kWARNING))) {
     for (int i = 0; i < parser->getNbErrors(); ++i) {
-      std::fprintf(stderr, "%s: %s\n", FLAGS_onnx.c_str(), parser->getError(i)->desc());
+      std::fprintf(stderr, "%s: %s\n", g_options.onnx.c_str(), parser->getError(i)->desc());
     }
     return nullptr;
   }
 
   std::unique_ptr<nvinfer1::IBuilderConfig> config(builder->createBuilderConfig());
-  config->setMemoryPoolLimit(nvinfer1::MemoryPoolType::kWORKSPACE, static_cast<size_t>(FLAGS_workspace_mb) << 20);
+  config->setMemoryPoolLimit(nvinfer1::MemoryPoolType::kWORKSPACE, static_cast<size_t>(g_options.workspace_mb) << 20);
 #if NV_TENSORRT_MAJOR < 10
   // Off by default in TensorRT 10; otherwise the engine may need cuBLAS or cuDNN at run time.
   nvinfer1::TacticSources sources = config->getTacticSources();
@@ -153,7 +174,7 @@ std::unique_ptr<nvinfer1::IHostMemory> BuildEngine(Logger& logger) {
   }
   config->setTacticSources(sources);
 #endif
-  if (FLAGS_fp16) {
+  if (g_options.fp16) {
     config->setFlag(nvinfer1::BuilderFlag::kFP16);
     config->setFlag(nvinfer1::BuilderFlag::kPREFER_PRECISION_CONSTRAINTS);
     const int pinned = KeepDescriptorHeadInFp32(*network);
@@ -193,7 +214,7 @@ bool SameShape(const nvinfer1::Dims& dims, const std::vector<size_t>& shape) {
 // Loaded before the build, so that a wrong path costs no build.
 std::optional<Reference> LoadReference() {
   try {
-    Reference reference{cnpy::npy_load(FLAGS_reference_input), cnpy::npy_load(FLAGS_reference_output)};
+    Reference reference{cnpy::npy_load(g_options.reference_input), cnpy::npy_load(g_options.reference_output)};
     if (reference.input.word_size != sizeof(float) || reference.output.word_size != sizeof(float) ||
         reference.input.fortran_order || reference.output.fortran_order) {
       std::fprintf(stderr, "the reference arrays must be C ordered float32\n");
@@ -329,22 +350,25 @@ bool WriteAtomically(const nvinfer1::IHostMemory& plan, const std::filesystem::p
 }  // namespace
 
 int main(int argc, char** argv) {
-  gflags::SetUsageMessage(
-      "Builds the AnyLoc TensorRT engine from the ONNX model export_dinov2_onnx.py writes.\n"
-      "  anyloc_engine_builder --onnx=<model.onnx> --engine=<out.engine> "
-      "[--reference_input=<input.npy> --reference_output=<output.npy>]");
-  gflags::ParseCommandLineFlags(&argc, &argv, /*remove flags = */ true);
-  if (FLAGS_onnx.empty() || FLAGS_engine.empty()) {
+  if (const std::optional<int> exit_code = cuvslam::params::ParseCommandLine(
+          argc, argv,
+          "Builds the AnyLoc TensorRT engine from the ONNX model export_dinov2_onnx.py writes.\n"
+          "  anyloc_engine_builder --onnx=<model.onnx> --engine=<out.engine> "
+          "[--reference_input=<input.npy> --reference_output=<output.npy>]",
+          kOptionsFields, &g_options)) {
+    return *exit_code;
+  }
+  if (g_options.onnx.empty() || g_options.engine.empty()) {
     std::fprintf(stderr, "--onnx and --engine are required\n");
     return 2;
   }
-  if (FLAGS_reference_input.empty() != FLAGS_reference_output.empty()) {
+  if (g_options.reference_input.empty() != g_options.reference_output.empty()) {
     std::fprintf(stderr, "--reference_input and --reference_output go together\n");
     return 2;
   }
 
   std::optional<Reference> reference;
-  if (!FLAGS_reference_input.empty()) {
+  if (!g_options.reference_input.empty()) {
     reference = LoadReference();
     if (!reference) {
       return 1;
@@ -354,18 +378,18 @@ int main(int argc, char** argv) {
   Logger logger;
   const std::unique_ptr<nvinfer1::IHostMemory> plan = BuildEngine(logger);
   if (!plan || plan->size() == 0) {
-    std::fprintf(stderr, "building the engine from %s failed\n", FLAGS_onnx.c_str());
+    std::fprintf(stderr, "building the engine from %s failed\n", g_options.onnx.c_str());
     return 1;
   }
   if (!reference) {
     std::printf("no reference given, the engine is not validated\n");
   } else if (!Validate(*plan, logger, *reference)) {
-    std::fprintf(stderr, "not writing %s\n", FLAGS_engine.c_str());
+    std::fprintf(stderr, "not writing %s\n", g_options.engine.c_str());
     return 1;
   }
-  if (!WriteAtomically(*plan, FLAGS_engine)) {
+  if (!WriteAtomically(*plan, g_options.engine)) {
     return 1;
   }
-  std::printf("wrote %s (%.1f MB)\n", FLAGS_engine.c_str(), static_cast<double>(plan->size()) / 1e6);
+  std::printf("wrote %s (%.1f MB)\n", g_options.engine.c_str(), static_cast<double>(plan->size()) / 1e6);
   return 0;
 }

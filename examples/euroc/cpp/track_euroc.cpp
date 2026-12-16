@@ -499,24 +499,19 @@ int main(int argc, char **argv) {
     // Get camera rig
     cuvslam::Rig rig = getRig(dataset_path);
 
-    // Configure the tracker for visual-inertial odometry with SLAM
-    cuvslam::Odometry::Config odometry_config;
-    odometry_config.odometry_mode = cuvslam::Odometry::OdometryMode::Inertial;
-    odometry_config.async_sba = false;
-    odometry_config.rectified_stereo_camera = false;
-    odometry_config.enable_observations_export = true;
-    odometry_config.enable_landmarks_export = true;
-    odometry_config.enable_final_landmarks_export = true;
-
-    cuvslam::Slam::Config slam_config;
-    slam_config.sync_mode = true;
-    slam_config.enable_reading_internals = true;
+    // Configure the tracker for visual-inertial odometry with SLAM. The offline mode runs bundle adjustment and SLAM
+    // in this thread; cuvslam::GetParamSchema() lists every parameter.
+    const std::vector<cuvslam::ParamValue> params = {
+        {"odometry.odometry_mode", "\"inertial\""},
+        {"odometry.enable_final_landmarks_export", "true"},
+        {"slam.enable_reading_internals", "true"},
+    };
 
     std::cout << "Initializing tracker (odometry + SLAM)..." << std::endl;
-    cuvslam::Tracker tracker(rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, odometry_config, &slam_config);
+    cuvslam::Tracker tracker(rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, params);
 
     // Reading SLAM data layers is not mirrored on Tracker, so reach the SLAM instance directly.
-    // It is non-null here because the config above enables SLAM.
+    // It is non-null here because the mode above enables SLAM.
     cuvslam::Slam &slam = tracker.GetSlam();
 
     // Enable SLAM data layers for visualization

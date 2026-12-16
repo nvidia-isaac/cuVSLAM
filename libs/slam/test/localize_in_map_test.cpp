@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <random>
 #include <set>
@@ -226,6 +227,8 @@ protected:
     AsyncSlamOptions options;
     options.use_gpu = false;
     options.reproduce_mode = true;
+    options.max_pose_graph_nodes = 0;
+    options.max_landmarks_distance = std::numeric_limits<float>::max();
     return options;
   }
 
@@ -451,14 +454,15 @@ TEST_F(LocalizeInMapLandmarks, RejectedAttachLeavesTheLoadedMapAlone) {
   EXPECT_EQ(ReadFile(folder_ / "saved" / "data.mdb"), saved);
 }
 
-TEST_F(LocalizeInMapLandmarks, LocalizeInMapRefusesAMapBiggerThanMaxMapSize) {
+TEST_F(LocalizeInMapLandmarks, LocalizeInMapRefusesAMapBiggerThanMaxPoseGraphNodes) {
   SaveMap(Folder("saved"));  // two keyframes
   const std::string saved = ReadFile(folder_ / "saved" / "data.mdb");
   AsyncSlamOptions options = SessionOptions();
   options.max_pose_graph_nodes = 1;
   for (const bool attach : {false, true}) {
     AsyncSlam slam(rig_, {0}, options);
-    EXPECT_TRUE(Contains(Localize(slam, Folder("saved"), attach), "more than max_map_size")) << "attach " << attach;
+    EXPECT_TRUE(Contains(Localize(slam, Folder("saved"), attach), "more than slam.max_pose_graph_nodes"))
+        << "attach " << attach;
     EXPECT_FALSE(Flush(slam));
   }
   EXPECT_EQ(ReadFile(folder_ / "saved" / "data.mdb"), saved);

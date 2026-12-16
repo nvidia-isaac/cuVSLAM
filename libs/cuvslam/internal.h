@@ -86,8 +86,8 @@ inline void WarmUpGpuImpl() {
 #endif
 }
 
-/// Throws std::invalid_argument unless 1 <= vocabulary_min_keyframes <= vocabulary_max_keyframes.
-void CheckVocabularyFit(const Slam::VprSettings& settings);
+/// Throws std::invalid_argument unless 1 <= min_training_keyframes <= max_training_keyframes.
+void CheckVocabularyFit(const slam::vpr::VprOptions& options);
 
 /// A grayscale host copy of `image` for place recognition; empty if `image` has no pixels.
 slam::vpr::VprImage MakeVprImage(const ImageData& image, bool use_gpu);

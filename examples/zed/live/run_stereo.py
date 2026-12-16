@@ -45,22 +45,21 @@ def main():
     image_jitter_threshold_ns = (1000 / actual_fps + 2) * 1e6  # ms -> ns, +2 ms buffer
 
     # Configure tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        enable_observations_export=True
-    )
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.enable_observations_export": True
+    }
 
     if RAW:
-        odom_cfg.rectified_stereo_camera = False
+        params["odometry.sof.rectified_stereo_camera"] = False
     else:
-        odom_cfg.rectified_stereo_camera = True
+        params["odometry.sof.rectified_stereo_camera"] = True
 
     # Create rig using utility function
     rig = get_zed_stereo_rig(camera_info, raw = RAW)
 
     # Initialize tracker
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
     visualizer = RerunVisualizer()
 
     # Create and set RuntimeParameters after opening the camera

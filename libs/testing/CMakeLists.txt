@@ -24,5 +24,5 @@ setup_staticlib_project(
         LIBRARIES
             common
             GTest::gtest
-            gflags::gflags
+            params
 )

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "cuvslam/cuvslam2.h"
 
 #include <string>
@@ -39,6 +41,23 @@ bool DoesEdexExist(const std::string& data_folder);
 
 bool DoesEdexHaveImu(const std::string& data_folder);
 
-bool TrackEdexApi2(const TestingSettings& settings, const Odometry::Config& cfg);
+// The odometry parameters a test varies; the SLAM parameters follow from them.
+struct TestConfig {
+  std::string multicam_mode = "precision";    // a value of odometry.sof.multicam_mode
+  std::string odometry_mode = "multicamera";  // a value of odometry.odometry_mode
+  bool use_gpu = IsCudaBuild();
+  bool use_motion_model = true;
+  bool use_denoising = false;
+  bool rectified_stereo_camera = false;
+  bool enable_observations_export = false;
+  bool enable_landmarks_export = false;
+  bool enable_final_landmarks_export = false;
+
+  std::vector<ParamValue> OdometryParams() const;
+  // SLAM on the same device as odometry and in the calling thread like it; reading internals in some tests.
+  std::vector<ParamValue> SlamParams() const;
+};
+
+bool TrackEdexApi2(const TestingSettings& settings, const TestConfig& cfg);
 
 }  // namespace cuvslam

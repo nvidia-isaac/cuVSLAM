@@ -16,7 +16,6 @@ import argparse
 import contextlib
 import io
 import tempfile
-import types
 import unittest
 from unittest import mock
 
@@ -66,15 +65,25 @@ class TestVprReporterCli(unittest.TestCase):
         evaluate_pairs.assert_not_called()
 
 
-class TestVprSlamConfig(unittest.TestCase):
+class TestVprTrackerParams(unittest.TestCase):
     def test_vocabulary_is_set_only_when_given(self):
-        vslam = types.SimpleNamespace(Slam=types.SimpleNamespace(
-            Config=lambda: types.SimpleNamespace(vpr_settings=types.SimpleNamespace())))
         args = argparse.Namespace(vpr_score_threshold=None, vpr_model_path="", vpr_vocabulary_path="")
 
-        self.assertFalse(hasattr(execution._slam_config(vslam, args).vpr_settings, "vocabulary_path"))
+        self.assertNotIn("slam.vpr_options.vocabulary_path", execution._tracker_params(args))
         args.vpr_vocabulary_path = "kitti.vocabulary"
-        self.assertEqual(execution._slam_config(vslam, args).vpr_settings.vocabulary_path, "kitti.vocabulary")
+        self.assertEqual(execution._tracker_params(args)["slam.vpr_options.vocabulary_path"], "kitti.vocabulary")
+
+    def test_place_recognition_is_on_and_the_mode_keys_are_left_to_the_tracker(self):
+        args = argparse.Namespace(vpr_score_threshold=0.5, vpr_model_path="anyloc.engine", vpr_vocabulary_path="")
+
+        params = execution._tracker_params(args)
+
+        self.assertTrue(params["slam.vpr_options.enabled"])
+        self.assertEqual(params["slam.vpr_options.score_threshold"], 0.5)
+        self.assertEqual(params["slam.vpr_options.model_path"], "anyloc.engine")
+        # OdometryWithSlamOffline sets them; passing them as well could contradict it.
+        self.assertNotIn("odometry.sba.async", params)
+        self.assertNotIn("slam.reproduce_mode", params)
 
 
 class TestVprSummary(unittest.TestCase):

@@ -24,15 +24,13 @@ constexpr int64_t kFrameDt = static_cast<int64_t>(150e6);  // 150 ms KF spacing
 
 // Test settings sized for short, deterministic tests: 5 KFs minimum, 500 ms minimum span.
 // 5 KFs at 150 ms spacing -> 600 ms span (exceeds the 500 ms min_time_period_ns).
-StateMachineSettings small_settings() {
-  StateMachineSettings s;
-  s.min_num_kf_for_gravity = 5;
-  s.min_time_period_ns = static_cast<int64_t>(500e6);
-  s.max_time_period_ns = static_cast<int64_t>(5e9);
-  s.max_integration_time_ns = static_cast<int64_t>(1e9);
+void SetSmallSettings(StateMachineSettings& s) {
+  s.min_num_kf_for_gravity.Set(5);
+  s.min_time_period_ns.Set(static_cast<int64_t>(500e6));
+  s.max_time_period_ns.Set(static_cast<int64_t>(5e9));
+  s.max_integration_time_ns.Set(static_cast<int64_t>(1e9));
   // Effectively disable periodic re-estimation by default; individual tests override as needed.
-  s.gravity_update_period_ns = static_cast<int64_t>(5e12);
-  return s;
+  s.gravity_update_period_ns.Set(static_cast<int64_t>(5e12));
 }
 
 class CallbackCounter {
@@ -52,7 +50,8 @@ private:
 
 TEST(StateMachineTest, UninitializedToOkOnSuccessfulInit) {
   StateMachine sm;
-  const StateMachineSettings s = small_settings();
+  StateMachineSettings s;
+  SetSmallSettings(s);
   CallbackCounter cb(/*result=*/true);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -70,7 +69,8 @@ TEST(StateMachineTest, UninitializedToOkOnSuccessfulInit) {
 
 TEST(StateMachineTest, FailedCallbackKeepsTimelineAndStaysInitializing) {
   StateMachine sm;
-  const StateMachineSettings s = small_settings();
+  StateMachineSettings s;
+  SetSmallSettings(s);
   CallbackCounter cb(/*result=*/false);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -95,7 +95,8 @@ TEST(StateMachineTest, FailedCallbackKeepsTimelineAndStaysInitializing) {
 
 TEST(StateMachineTest, FrameFailedDuringInitClearsTimeline) {
   StateMachine sm;
-  const StateMachineSettings s = small_settings();
+  StateMachineSettings s;
+  SetSmallSettings(s);
   CallbackCounter cb(/*result=*/true);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -123,7 +124,8 @@ TEST(StateMachineTest, FrameFailedDuringInitClearsTimeline) {
 
 TEST(StateMachineTest, FrameFailedAfterOkKeepsTimelineAndState) {
   StateMachine sm;
-  const StateMachineSettings s = small_settings();
+  StateMachineSettings s;
+  SetSmallSettings(s);
   CallbackCounter cb(/*result=*/true);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -141,7 +143,8 @@ TEST(StateMachineTest, FrameFailedAfterOkKeepsTimelineAndState) {
 
 TEST(StateMachineTest, FrameDroppedTimeoutResetsToUninitialized) {
   StateMachine sm;
-  const StateMachineSettings s = small_settings();
+  StateMachineSettings s;
+  SetSmallSettings(s);
   CallbackCounter cb(/*result=*/true);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -159,7 +162,8 @@ TEST(StateMachineTest, FrameDroppedTimeoutResetsToUninitialized) {
 
 TEST(StateMachineTest, ResetEventDropsToUninitialized) {
   StateMachine sm;
-  const StateMachineSettings s = small_settings();
+  StateMachineSettings s;
+  SetSmallSettings(s);
   CallbackCounter cb(/*result=*/true);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -176,8 +180,9 @@ TEST(StateMachineTest, ResetEventDropsToUninitialized) {
 
 TEST(StateMachineTest, PeriodicGravityRefinementWhenOk) {
   StateMachine sm;
-  StateMachineSettings s = small_settings();
-  s.gravity_update_period_ns = static_cast<int64_t>(1e9);  // refine every 1s while Ok
+  StateMachineSettings s;
+  SetSmallSettings(s);
+  s.gravity_update_period_ns.Set(static_cast<int64_t>(1e9));  // refine every 1s while Ok
   CallbackCounter cb(/*result=*/true);
   sm.set_gravity_init_fn([&](size_t n) { return cb(n); });
 
@@ -201,10 +206,10 @@ TEST(StateMachineTest, PeriodicGravityRefinementWhenOk) {
   ts += static_cast<int64_t>(2e9);
   // Use a small frame gap for max_integration_time_ns to allow a 2s jump only via a Reset would
   // normally trigger; bump the SM forward via a successful keyframe at the new timestamp. We need
-  // max_integration_time_ns large enough to not reset on this artificial jump.
-  StateMachineSettings s2 = s;
-  s2.max_integration_time_ns = static_cast<int64_t>(5e9);
-  sm.on_event(StateMachine::Event::FrameOk, ts, /*is_keyframe=*/true, s2);
+  // max_integration_time_ns large enough to not reset on this artificial jump. The settings are live, so the new
+  // value applies from the next event.
+  s.max_integration_time_ns.Set(static_cast<int64_t>(5e9));
+  sm.on_event(StateMachine::Event::FrameOk, ts, /*is_keyframe=*/true, s);
   EXPECT_EQ(sm.state(), StateMachine::State::Ok);
   EXPECT_EQ(cb.calls(), 2);
 }

@@ -18,8 +18,8 @@
 #include "launcher/multi_camera_launcher.h"
 
 namespace cuvslam::launcher {
-MultiCameraLauncher::MultiCameraLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings)
-    : MultiCameraBaseLauncher(cameraRig, svo_settings) {
+MultiCameraLauncher::MultiCameraLauncher(ICameraRig& cameraRig, const Setup& setup)
+    : MultiCameraBaseLauncher(cameraRig, setup) {
   TraceMessage("Stereo launcher is selected");
 }
 
@@ -28,9 +28,8 @@ void MultiCameraLauncher::SetupTracker(const odom::Settings& svo_settings, bool 
   tracker->enable_stat(true);
 }
 
-bool MultiCameraLauncher::launch_vo(Isometry3T& delta, Matrix6T& pose_info,
-                                    const odom::TrackPerFrameSettings& per_frame) {
-  return tracker->track(curr_sources, {}, curr_image_ptrs, prev_image_ptrs, masks_sources, delta, pose_info, per_frame);
+bool MultiCameraLauncher::launch_vo(Isometry3T& delta, Matrix6T& pose_info) {
+  return tracker->track(curr_sources, {}, curr_image_ptrs, prev_image_ptrs, masks_sources, delta, pose_info);
 }
 
 const odom::IVisualOdometry::VOFrameStat& MultiCameraLauncher::last_vo_stat() { return *tracker->get_last_stat(); }

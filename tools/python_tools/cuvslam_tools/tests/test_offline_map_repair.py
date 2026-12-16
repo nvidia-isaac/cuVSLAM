@@ -239,11 +239,9 @@ class SequenceRunnerTests(unittest.TestCase):
                 tracker_factory = mock.Mock(return_value=tracker)
                 tracker_factory.Mode = SimpleNamespace(OdometryWithSlamOffline=1)
                 binding = SimpleNamespace(
-                    Odometry=SimpleNamespace(
-                        Config=lambda: SimpleNamespace(async_sba=False, rectified_stereo_camera=False),
-                        OdometryMode=SimpleNamespace(Multisensor=1, Inertial=2, Multicamera=3),
-                    ),
-                    Slam=SimpleNamespace(Config=lambda: SimpleNamespace(sync_mode=True, enable_reading_internals=True)),
+                    param_schema=lambda: {"odometry.odometry_mode": {"values": ["multicamera", "inertial",
+                                                                                "multisensor"]}},
+                    resolve_params=lambda sets: dict(pair.split("=", 1) for pair in sets),
                     Tracker=tracker_factory,
                     ImuMeasurement=SimpleNamespace,
                     get_version=lambda: "test",
@@ -257,7 +255,15 @@ class SequenceRunnerTests(unittest.TestCase):
                 ):
                     run_sequence.main(["dataset", str(output), "--odometry-mode", mode])
                 self.assertEqual(tracker.register_imu_measurement.call_count, expected)
-                self.assertEqual(json.loads((output / "summary.json").read_text())["imu_samples"], expected)
+                summary = json.loads((output / "summary.json").read_text())
+                self.assertEqual(summary["imu_samples"], expected)
+                # The old enum spelling still works and is passed as the parameter value.
+                params = tracker_factory.call_args.args[2]
+                self.assertEqual(params["odometry.odometry_mode"], mode.lower())
+                self.assertEqual(summary["params"], params)
+                # The tracker mode sets them.
+                self.assertNotIn("odometry.sba.async", params)
+                self.assertNotIn("slam.reproduce_mode", params)
 
 
 # core.commit reaches the server through core.mcp_client, which imports the mcp client

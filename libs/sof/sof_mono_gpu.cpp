@@ -179,7 +179,7 @@ const TracksVector &MonoSOFGPU::finish(FrameState &state, const MonoSOFFrameSett
   }
 
   feature_selector_->set_image_width(curr_img_->get_image_meta().shape.width);
-  if (SelectKeyframe(frame_settings)) {
+  if (feature_selector_->select(tracks_)) {
     state = FrameState::Key;
     new_tracks_.clear();
     addFeatures(curr_img_, tracks_, new_tracks_, sof_settings);
@@ -223,9 +223,11 @@ void MonoSOFGPU::addFeatures(const ImageContextPtr &image, TracksVector &existin
                              std::vector<Vector2T> &new_tracks, const Settings &sof_settings) {
   TRACE_EVENT ev1 = profiler_domain_.trace_event("MonoSOFGPU::addFeatures", profiler_color_);
   const size_t num_alive_tracks = existing_tracks.get_num_alive();
-  assert(num_alive_tracks <= static_cast<size_t>(sof_settings.num_desired_tracks) &&
-         num_alive_tracks <= existing_tracks.size());
-  const size_t nDesiredPointsToSelect = sof_settings.num_desired_tracks - num_alive_tracks;
+  assert(num_alive_tracks <= existing_tracks.size());
+  // num_desired_tracks is dynamic and may have been lowered below the tracks still alive: select none then.
+  const size_t num_desired_tracks = static_cast<size_t>(sof_settings.num_desired_tracks.Get());
+  const size_t nDesiredPointsToSelect =
+      num_alive_tracks < num_desired_tracks ? num_desired_tracks - num_alive_tracks : 0;
   new_tracks.clear();
   new_tracks.reserve(nDesiredPointsToSelect);
 

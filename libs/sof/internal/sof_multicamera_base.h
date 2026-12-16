@@ -47,8 +47,7 @@ public:
 
   bool trackNextFrame(const Sources& curr_sources, Images& curr_images, const Images& prev_images,
                       const Sources& masks_sources, const Isometry3T& predicted_world_from_rig,
-                      MulticamObservations& observations, FrameState& state,
-                      const odom::TrackPerFrameSettings& per_frame) final;
+                      MulticamObservations& observations, FrameState& state) final;
 
   void reset_keyframe_selector() override;
 
@@ -66,8 +65,7 @@ protected:
   };
   using MulticamTracksVector = std::vector<TracksVectorAndCam>;
 
-  bool is_keyframe(const MulticamTracksVector& tracks, const int64_t current_timestamp_ns,
-                   const odom::KeyFrameSettings& kf_settings);
+  bool is_keyframe(const MulticamTracksVector& tracks, const int64_t current_timestamp_ns);
 
   // Return the epipolar curve grid for the given (primary, secondary) pair, building it lazily on
   // first request. Derived classes call this after their per-implementation pyramids are built and
@@ -88,6 +86,8 @@ protected:
 
   camera::Rig rig_;
   camera::FrustumIntersectionGraph fid_;
+  const Settings& sof_settings_;               // live; owned by the odometry
+  const odom::KeyFrameSettings& kf_settings_;  // live; owned by the odometry
   bool box_prefilter_ = false;
   float min_depth_ = -1.f;
   float max_depth_ = -1.f;

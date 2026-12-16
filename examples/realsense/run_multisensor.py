@@ -200,20 +200,16 @@ def main() -> None:
     camera_params, depth_scale = setup_camera_parameters()
     rig = get_rs_multisensor_rig(camera_params)
 
-    multisensor_settings = vslam.Odometry.MultisensorSettings(
-        depth_camera_ids=[0],
-        depth_scale_factor=1 / depth_scale,
-        enable_depth_stereo_tracking=True
-    )
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        enable_observations_export=True,
-        odometry_mode=vslam.Odometry.OdometryMode.Multisensor,
-        multisensor_settings=multisensor_settings,
-        rectified_stereo_camera=False
-    )
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.enable_observations_export": True,
+        "odometry.odometry_mode": "multisensor",
+        "odometry.multisensor_settings.depth_camera_ids": [0],
+        "odometry.multisensor_settings.depth_scale_factor": 1 / depth_scale,
+        "odometry.multisensor_settings.enable_depth_stereo_tracking": True,
+        "odometry.sof.rectified_stereo_camera": False
+    }
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
     video_pipe = rs.pipeline()
     video_config = rs.config()

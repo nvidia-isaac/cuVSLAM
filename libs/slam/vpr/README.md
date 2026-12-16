@@ -102,7 +102,7 @@ vocabulary, it pools each frame as it is mapped.
 
 ## Closing loops
 
-`Slam::Config::loop_closure_mode = LoopClosureMode::VPR` makes place recognition the only source of loop closure
+`slam.loop_closure_solver_type` set to `vpr` makes place recognition the only source of loop closure
 candidates. `LocalizerAndMapper::DetectLoopClosure` asks `RecognizeLoopClosurePlaces` for up to
 `kLoopClosureVprCandidates` (5) places, and `LoopClosureSolverVpr` runs the LSI mode's own verification
 (`LoopClosureSolverTwoStepsEasy`) re-centered on each candidate's pose in turn, keeping the first that passes. Each
@@ -166,7 +166,7 @@ against 0.99%), within the overlap of their run-to-run ranges. Two costs come wi
 ### Still open
 
 - **A bounded map forgets the places it would close loops to.** When the pose graph exceeds
-  `Slam::Config::max_map_size`, merged-away nodes take their pictures with them, while their landmarks move to the
+  `slam.max_pose_graph_nodes`, merged-away nodes take their pictures with them, while their landmarks move to the
   surviving node. Long sequences therefore keep fewer places to recognize than landmarks to verify against; set
   `max_map_size` to 0 when comparing the two modes.
 - **Each candidate is verified from its node's pose only.** `LocalizeInMap` probes a small grid around the same kind of

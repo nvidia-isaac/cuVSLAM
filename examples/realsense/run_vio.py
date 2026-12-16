@@ -280,26 +280,23 @@ def main() -> None:
     camera_params = setup_camera_parameters()
 
     # Configure tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        enable_observations_export=True,
-        debug_imu_mode=False,
-        odometry_mode=vslam.Odometry.OdometryMode.Inertial,
-        rectified_stereo_camera=True
-    )
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.enable_observations_export": True,
+        "odometry.debug_imu_mode": False,
+        "odometry.odometry_mode": "inertial",
+        "odometry.sof.rectified_stereo_camera": True
+    }
     if USE_MULTISENSOR_MODE:
         # No depth ids are needed because this rig contains an overlapping stereo pair.
-        odom_cfg.odometry_mode = vslam.Odometry.OdometryMode.Multisensor
-        odom_cfg.multisensor_settings = vslam.Odometry.MultisensorSettings(
-            depth_camera_ids=[]
-        )
+        params["odometry.odometry_mode"] = "multisensor"
+        params["odometry.multisensor_settings.depth_camera_ids"] = []
 
     # Create rig using utility function
     rig = get_rs_vio_rig(camera_params)
 
     # Initialize tracker
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
     # Set up IR pipeline
     ir_pipe = rs.pipeline()

@@ -48,11 +48,6 @@ public:
 protected:
   void stop();
 
-  // Called with mutex held, just before the lock is released for service_task().
-  // Derived classes override this to snapshot any pending per-task state into
-  // fields that service_task() will read without holding the lock.
-  virtual void on_task_start() {}
-
   UnifiedMap& map_;
   const bool async_ = true;
   bool inputs_ready_ = false;

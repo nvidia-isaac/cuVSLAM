@@ -27,8 +27,7 @@ public:
   // `auto_allow_stereo_track_for_depth` lets a subclass force the FIG to keep secondary edges
   // to depth-aligned cameras even when the global -allow_stereo_track_for_depth flag is off.
   // Used by MultisensorCameraLauncher (multisensor mode always wants those cross-camera tracks).
-  MultiCameraBaseLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings,
-                          bool auto_allow_stereo_track_for_depth = false);
+  MultiCameraBaseLauncher(ICameraRig& cameraRig, const Setup& setup, bool auto_allow_stereo_track_for_depth = false);
 
   // Predicate used by BaseLauncher::launch() to size the image pool and to decide which cameras
   // get acquire_with_depth(). Membership in the resolved depth-id list (FIG-owned global flag).

@@ -1,26 +1,26 @@
 # cuVSLAM: Large-Scale Maps
 
-By default `Slam` keeps its map in memory, and `SaveMap` writes a copy of it to a folder. With
-`Slam::Config::map_path` (Python: `Slam.Config.map_path`) the session runs in connected mode: it maps into an LMDB map
-file in the folder `map_path` names instead, and `FlushMap` writes the map there. A later session continues the same
+By default `Slam` keeps its map in memory, and `SaveMap` writes a copy of it to a folder. With the `slam.map_path`
+parameter the session runs in connected mode: it maps into an LMDB map file in the folder `slam.map_path` names
+instead, and `FlushMap` writes the map there. A later session continues the same
 map with `LocalizeInMap` and `attach`, and reads its landmarks from disk as it needs them rather than loading them into
 memory.
 Localizing in a saved map in general is covered in [load_map.md](load_map.md).
 
 ## How it works
 
-A map folder holds one memory-mapped LMDB file, `data.mdb`, whether `SaveMap` or a session with `map_path` wrote it,
-so either can be loaded with `LocalizeInMap` and attached.
+A map folder holds one memory-mapped LMDB file, `data.mdb`, whether `SaveMap` or a session with `slam.map_path` wrote
+it, so either can be loaded with `LocalizeInMap` and attached.
 
-While a session maps into a map file, it writes each landmark's descriptor to the file and frees it from memory once
-the landmark leaves the cameras' view, or at the latest 60 s after it was mapped. The rest of the map stays in memory
-for the whole session, as without `map_path`, and is written as this table shows, and also before `LocalizeInMap`
+While a session maps into a map file, it writes each landmark's descriptor to the file and frees it from memory once the
+landmark leaves the cameras' view, or at the latest 60 s after it was mapped. The rest of the map stays in memory for
+the whole session, as without `slam.map_path`, and is written as this table shows, and also before `LocalizeInMap`
 switches the session to another map:
 
 | Session | `FlushMap` and destroying `Slam` | `SaveMap(folder)` |
 |---------|----------------------------------|-------------------|
 | In memory (default) | write nothing (`FlushMap` fails) | writes the map to `folder` |
-| With `map_path` | write the map to `map_path` | fails |
+| With `slam.map_path` | write the map to `slam.map_path` | fails |
 | After `LocalizeInMap` with `attach` | write the map to the loaded folder | fails |
 | After `LocalizeInMap` without `attach` | write nothing (`FlushMap` fails); the loaded folder does not change | writes the loaded map and the session's changes to another `folder` |
 
@@ -33,9 +33,9 @@ with the area the session visits, not with the size of the map.
 ```python
 import cuvslam as vslam
 
-# Mapping run: the session maps into the map file at map_path.
-slam_cfg = vslam.Slam.Config(sync_mode=True, max_map_size=0, map_path='/path/to/map')
-tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+# Mapping run: the session maps into the map file at slam.map_path.
+params = {'slam.max_pose_graph_nodes': 0, 'slam.map_path': '/path/to/map'}
+tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
 for timestamp, images in sequence:
     tracker.track(timestamp, images)
 if not tracker.slam.flush_map().result():
@@ -43,42 +43,41 @@ if not tracker.slam.flush_map().result():
 del tracker  # with no other reference left, destroying Slam writes the map file and frees the folder
 
 # Later run: continue the same map. No map_path, which would delete it; attach=True maps into the loaded folder.
-slam_cfg = vslam.Slam.Config(sync_mode=True, max_map_size=0)
-tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamOffline, {'slam.max_pose_graph_nodes': 0})
 localized = None
 for timestamp, images in sequence:
     tracker.track(timestamp, images)
-    if localized is None:  # guess_pose: the rig's pose in the map at timestamp, or None with use_vpr
+    if localized is None:  # guess_pose: the rig's pose in the map at timestamp, or None with slam.vpr_options.enabled
         localized = tracker.slam.localize_in_map('/path/to/map', timestamp, guess_pose, images, settings,
                                                  attach=True).result()
 if not tracker.slam.flush_map().result():
     raise RuntimeError('map not written')
 ```
 
-`Tracker.Mode.OdometryWithSlamOffline` requires `sync_mode=True` and `odom_cfg.async_sba = False`. With
+`Tracker.Mode.OdometryWithSlamOffline` sets `slam.reproduce_mode` to true and `odometry.sba.async` to false. With
 `Tracker.Mode.OdometryWithSlamRealtime`, `flush_map` and `localize_in_map` queue their work for the SLAM thread, and
 `request.result(timeout)` waits for it. In C++ the same calls take callbacks instead of returning a request:
 
 ```cpp
-cuvslam::Slam::Config slam_cfg;
-slam_cfg.sync_mode = true;  // with odom_cfg.async_sba = false, as Mode::OdometryWithSlamOffline requires
-slam_cfg.max_map_size = 0;
-slam_cfg.map_path = "/path/to/map";
+std::vector<cuvslam::ParamValue> params = {
+    {"slam.max_pose_graph_nodes", "0"},
+    {"slam.map_path", "\"/path/to/map\""},
+};
 {
-  cuvslam::Tracker mapping(rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, odom_cfg, &slam_cfg);
+  cuvslam::Tracker mapping(rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, params);
   for (const cuvslam::Tracker::ImageSet& images : sequence) {
     mapping.Track(images);
   }
   bool flushed = false;
-  mapping.GetSlam().FlushMap([&flushed](bool success) { flushed = success; });  // sync_mode: done on return
+  mapping.GetSlam().FlushMap([&flushed](bool success) { flushed = success; });  // slam.reproduce_mode: done on return
   if (!flushed) {
     throw std::runtime_error("map not written");
   }
 }  // destroying Slam writes the map file and frees the folder
 
 // Later run: no map_path; attach maps into the loaded folder
-slam_cfg.map_path.clear();
-cuvslam::Tracker tracker(rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, odom_cfg, &slam_cfg);
+params = {{"slam.max_pose_graph_nodes", "0"}};
+cuvslam::Tracker tracker(rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, params);
 std::optional<cuvslam::Pose> localized;
 for (const cuvslam::Tracker::ImageSet& images : sequence) {
   tracker.Track(images);
@@ -92,16 +91,16 @@ for (const cuvslam::Tracker::ImageSet& images : sequence) {
 
 Rules for a map file:
 
-- When the session starts, it deletes `map_path` with everything in it, as `SaveMap` does with its folder. To continue
-  a map, localize in it with `attach` instead. The parent folder of `map_path` must exist.
+- When the session starts, it deletes `slam.map_path` with everything in it, as `SaveMap` does with its folder. To
+  continue a map, localize in it with `attach` instead. The parent folder of `slam.map_path` must exist.
 - With `attach`, the loaded folder changes as soon as `LocalizeInMap` succeeds: copy it first to keep the map as it was.
-- Set `max_map_size` to 0 when mapping and in every session that loads the map. The default (300) merges keyframes
-  away, map file or not, and `LocalizeInMap` refuses a map with more pose graph nodes than the session's
-  `max_map_size`.
+- Set `slam.max_pose_graph_nodes` to 0 when mapping and in every session that loads the map. The default (300) merges
+  keyframes away, map file or not, and `LocalizeInMap` refuses a map with more pose graph nodes than the session's
+  `slam.max_pose_graph_nodes`.
 - Only after `FlushMap` succeeds, or after `Slam` is destroyed, does the folder hold a whole map that `LocalizeInMap`
   can load. The session keeps writing the folder while it maps, so copy it only after `Slam` is destroyed.
 - Nothing locks a folder (there is no `lock.mdb`): while a session writes a folder, don't open it from another
-  session, process or tool, and don't give two sessions the same `map_path`.
+  session, process or tool, and don't give two sessions the same `slam.map_path`.
 - `LocalizeInMap` refuses the folder of the session's own map file. Localizing in another folder first flushes the
   session's map file, which keeps what was mapped until then; the session then continues in the loaded map, and
   writes it to that folder only with `attach`.

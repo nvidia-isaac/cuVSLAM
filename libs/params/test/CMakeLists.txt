@@ -12,31 +12,25 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
-include(FetchContent)
+set(HEADERS
+    )
 
-set(GFLAGS_VERSION "2.3.0")
+set(SOURCES
+    params_test.cpp
+    )
 
-# gflags needs to know it's a subproject to avoid install()
-set(GFLAGS_IS_SUBPROJECT TRUE)
+set(LIBS
+    params
+    common
+    )
 
-# Configure gflags options before fetching
-set(INSTALL_HEADERS OFF)
-set(INSTALL_SHARED_LIBS OFF)
-set(INSTALL_STATIC_LIBS OFF)
-set(BUILD_gflags_LIB ON)
-set(BUILD_gflags_nothreads_LIB OFF)
-set(BUILD_TESTING OFF)
+setup_test_project(
+    MODULE_NAME ${MODULE_NAME}
+    HEADERS ${HEADERS}
+    SOURCES ${SOURCES}
+    LIBRARIES ${LIBS}
+    )
 
-FetchContent_Declare(
-    gflags
-    URL https://github.com/gflags/gflags/archive/v${GFLAGS_VERSION}.tar.gz
-    URL_HASH SHA256=f619a51371f41c0ad6837b2a98af9d4643b3371015d873887f7e8d3237320b2f
-)
-
-FetchContent_MakeAvailable(gflags)
-cuvslam_third_party_notice(NAME gflags VERSION ${GFLAGS_VERSION}
-    URL https://github.com/gflags/gflags LICENSE BSD-3-Clause
-    FILES ${gflags_SOURCE_DIR}/COPYING.txt)
-
-# gflags provides these targets automatically:
-# - gflags::gflags
+# The test replaces operator new and delete with malloc and free to count allocations; GCC 11 can't see that they
+# match once it inlines them.
+target_compile_options(${MODULE_NAME}_test PRIVATE $<$<CXX_COMPILER_ID:GNU>:-Wno-mismatched-new-delete>)

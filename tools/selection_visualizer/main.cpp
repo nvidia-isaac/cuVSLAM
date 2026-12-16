@@ -17,21 +17,49 @@
 
 #include <filesystem>
 #include <iostream>
+#include <optional>
+#include <string_view>
+#include <vector>
 
 #include "Eigen/Dense"
-#include "gflags/gflags.h"
 #include "opencv2/core/eigen.hpp"
 #include "opencv2/opencv.hpp"
+#include "params/command_line.h"
 
 #include "camera_rig_edex/camera_rig_edex.h"
 #include "common/environment.h"
 #include "edex/file_name_tools.h"
+#include "odometry/settings_command_line.h"
 #include "odometry/svo_config.h"
+#include "params/command_line.h"
+#include "params/schema.h"
 #include "sof/image_context.h"
 #include "sof/image_manager.h"
-#include "sof/sof_config_gflags.h"
 #include "sof/sof_create.h"
 #include "utils/image_transform.h"
+
+// The image area to use, which the public API takes from the rig's cameras. The odometry parameters come from --set
+// and --profile, see --help-params.
+namespace {
+
+struct Options {
+  int32_t border_top = 0;
+  int32_t border_bottom = 0;
+  int32_t border_left = 0;
+  int32_t border_right = 0;
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::border_top>("border_top").Doc("Top border to ignore in pixels"),
+    cuvslam::params::Field<&Options::border_bottom>("border_bottom").Doc("Bottom border to ignore in pixels"),
+    cuvslam::params::Field<&Options::border_left>("border_left").Doc("Left border to ignore in pixels"),
+    cuvslam::params::Field<&Options::border_right>("border_right").Doc("Right border to ignore in pixels"),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
 
 using namespace cuvslam;
 
@@ -147,8 +175,7 @@ static void DoMonoTrack(const std::string& edexFile, std::string outputFolder, s
 
     const ImageSource* mask_source =
         (cam_id < masks_sources.size() && masks_sources[cam_id].data != nullptr) ? &masks_sources[cam_id] : nullptr;
-    odom::KeyFrameSettings kf_settings;
-    const sof::MonoSOFFrameSettings sof_frame_settings{sof_settings, kf_settings};
+    const sof::MonoSOFFrameSettings sof_frame_settings{sof_settings};
     sof->track({curr_sources[cam_id], curr_image_ptrs[cam_id]}, prev_image, Isometry3T::Identity(), sof_frame_settings,
                mask_source);
     sof::FrameState state;
@@ -191,10 +218,33 @@ static void DoMonoTrack(const std::string& edexFile, std::string outputFolder, s
   }
 }
 
+namespace {
+
+constexpr char kUsage[] =
+    "Usage: <edex file name> <relative path to sequence> [<output subfolder>] [options] [--set KEY=VALUE]...";
+
+std::string OdometryParamHelp(std::string_view subtree) { return params::HelpText(odom::SettingsCatalog(), subtree); }
+
+}  // namespace
+
 int main(int argC, char** ppArgV) {
-  gflags::ParseCommandLineFlags(&argC, &ppArgV, /*remove flags = */ true);
-  sof::Settings sof_settings;
-  sof::ParseSettings(sof_settings);
+  params::CommandLine command_line;
+  if (const std::optional<int> exit_code = params::ParseCommandLine(argC, ppArgV, kUsage, kOptionsFields, &g_options,
+                                                                    &command_line, OdometryParamHelp)) {
+    return *exit_code;
+  }
+  const std::vector<std::string>& arguments = command_line.arguments;
+  odom::Settings settings;
+  sof::Settings& sof_settings = settings.sof_settings;
+  sof_settings.border_top = g_options.border_top;
+  sof_settings.border_bottom = g_options.border_bottom;
+  sof_settings.border_left = g_options.border_left;
+  sof_settings.border_right = g_options.border_right;
+  std::string params_error;
+  if (!odom::ApplyParams(command_line, settings, &params_error)) {
+    std::cout << params_error << std::endl;
+    return -1;
+  }
 
   try {
     // check environment
@@ -223,27 +273,27 @@ int main(int argC, char** ppArgV) {
     std::string outputPdfName;
     std::string seqSubPath;
 
-    if (argC != 3 && argC != 4) {
+    if (arguments.size() != 2 && arguments.size() != 3) {
       std::cout << "Wrong command line.\n"
                    "Use: <edex file name> <relative path to sequence>\n"
-                   "Example: -lr_tracker=lk test_stereo.edex kitti/12\n";
+                   "Example: test_stereo.edex kitti/12\n";
       return -1;
     }
 
-    if (argC > 1) {
-      edexFile = ppArgV[1];
+    if (arguments.size() > 0) {
+      edexFile = arguments[0];
     }
 
-    if (argC > 2) {
-      seqSubPath = ppArgV[2];
+    if (arguments.size() > 1) {
+      seqSubPath = arguments[1];
 
       if (!IsPathEndWithSlash(seqSubPath)) {
         seqSubPath += '/';
       }
     }
 
-    if (argC > 3) {
-      resultFolder = outputFolder + ppArgV[3];
+    if (arguments.size() > 2) {
+      resultFolder = outputFolder + arguments[2];
 
       if (!IsPathEndWithSlash(resultFolder)) {
         resultFolder += '/';

@@ -21,28 +21,59 @@
 #include <list>
 
 #include "common/types.h"
+#include "params/field.h"
+#include "params/param.h"
 
 namespace cuvslam::pipelines {
 
+// Every field is dynamic and read on each state-machine step.
 struct StateMachineSettings {
   // Hard cap on inter-frame gap. Anything larger triggers a full reset (the IMU preintegration is
   // no longer trustworthy across that gap).
-  int64_t max_integration_time_ns = 1e9;
+  params::Param<int64_t> max_integration_time_ns = 1'000'000'000;
 
   // Minimum number of keyframes that must accumulate before gravity init is attempted.
-  size_t min_num_kf_for_gravity = 20;
+  params::Param<size_t> min_num_kf_for_gravity = 20;
 
   // Minimum time span covered by the keyframe history before gravity init is attempted.
-  int64_t min_time_period_ns = 2e9;  // 2s
+  params::Param<int64_t> min_time_period_ns = 2'000'000'000;  // 2s
 
   // Sliding-window size for the keyframe history. Older keyframes are dropped.
-  int64_t max_time_period_ns = 25e9;  // 25s
+  params::Param<int64_t> max_time_period_ns = 25'000'000'000;  // 25s
 
   // Period at which gravity is re-estimated once the SM is in the Ok state. Set to a very large
   // value (e.g. the default 5e12 = ~83 min) to effectively disable periodic re-estimation; gravity
   // is then estimated once at boot only.
-  int64_t gravity_update_period_ns = 5e12;
+  params::Param<int64_t> gravity_update_period_ns = 5'000'000'000'000;
 };
+
+inline constexpr params::FieldInfo kStateMachineSettingsFields[] = {
+    params::Field<&StateMachineSettings::max_integration_time_ns>("max_integration_time_ns")
+        .Range(0, 1e18)
+        .Unit("ns")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Longest gap between frames that IMU integration bridges; a longer gap resets the state."),
+    params::Field<&StateMachineSettings::min_num_kf_for_gravity>("min_num_kf_for_gravity")
+        .Range(0, 100000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Keyframes collected before gravity initialization is attempted."),
+    params::Field<&StateMachineSettings::min_time_period_ns>("min_time_period_ns")
+        .Range(0, 1e18)
+        .Unit("ns")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Time the keyframe history must cover before gravity initialization is attempted."),
+    params::Field<&StateMachineSettings::max_time_period_ns>("max_time_period_ns")
+        .Range(0, 1e18)
+        .Unit("ns")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Time window of the keyframe history; older keyframes are dropped."),
+    params::Field<&StateMachineSettings::gravity_update_period_ns>("gravity_update_period_ns")
+        .Range(0, 1e18)
+        .Unit("ns")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("How often gravity is estimated again once the state is Ok."),
+};
+static_assert(params::FieldCount<StateMachineSettings>() == std::size(kStateMachineSettingsFields));
 
 // Three-state machine driving IMU initialization (gravity / bias / velocity estimation).
 //
@@ -59,8 +90,7 @@ struct StateMachineSettings {
 // Per-frame visual-tracking failures (Event::FrameFailed) do NOT clear progress — the keyframe
 // timeline only resets on dropped frames or explicit reset.
 //
-// Settings are passed per-call so they always reflect the latest values from
-// ApplyPersistentInternalParameters without requiring a getter/setter on a live object.
+// The live settings are passed to each call, which reads them once, so a SetParams call applies from the next event.
 class StateMachine {
 public:
   enum class State { Uninitialized, Initializing, Ok };
@@ -88,7 +118,7 @@ public:
   void reset();
 
 private:
-  bool ready_to_init(int64_t ts_ns, const StateMachineSettings& s) const;
+  bool ready_to_init(int64_t ts_ns, size_t min_num_kf_for_gravity, int64_t min_time_period_ns) const;
 
   std::list<int64_t> keyframe_timeline_;
   int64_t last_successful_frame_time_ns_ = -1;

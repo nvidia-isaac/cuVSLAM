@@ -19,6 +19,7 @@ set(HEADERS
     base_launcher.h
     launch_load_and_localize.h
     launcher_create.h
+    launcher_options.h
     monocular_launcher.h
     multi_camera_launcher.h
     multi_camera_launcher_base.h
@@ -30,6 +31,7 @@ set(SOURCES
     launch_load_and_localize.cpp
     visual_inertial_launcher.cpp
     launcher_create.cpp
+    launcher_options.cpp
     monocular_launcher.cpp
     multi_camera_launcher.cpp
     multi_camera_launcher_base.cpp
@@ -41,9 +43,9 @@ set(LIBS
     common
     edex
     epipolar
-    gflags::gflags
     jsoncpp::jsoncpp
     odometry
+    params
     profiler
     slam
     sof

@@ -1761,6 +1761,8 @@ TEST_F(VprPoseGraph, AsyncSlamMapsEveryKeyframeQueuedWhileItWasBehind) {
   AsyncSlamOptions options;
   options.use_gpu = false;
   options.reproduce_mode = true;
+  options.max_pose_graph_nodes = 0;
+  options.max_landmarks_distance = std::numeric_limits<float>::max();
   options.loop_closure_solver_type = LoopClosureSolverType::kDummy;
   options.vpr_options = AnyLocOptions(StandInEngine("valid"));
   AsyncSlam slam(rig_, {0}, options);
@@ -1888,7 +1890,7 @@ TEST_F(VprPoseGraph, AMapSavedWithoutPlaceRecognitionLoadsWithAnEmptyOne) {
 }
 
 TEST_F(VprPoseGraph, FlushMapWritesThePlaceRecognitionMapToTheMapFile) {
-  // Like Slam::Config::map_path, then Slam::FlushMap.
+  // Like slam.map_path, then Slam::FlushMap.
   std::filesystem::create_directories(folder_);
   const std::string map_file = (folder_ / "map").string();
   ASSERT_TRUE(mapper_->AttachToNewDatabase(map_file));

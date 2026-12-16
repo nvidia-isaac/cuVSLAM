@@ -27,6 +27,7 @@
 #include "common/imu_calibration.h"
 #include "common/isometry.h"
 #include "imu/imu_sba_problem.h"
+#include "params/field.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_enable.h"
 
@@ -39,6 +40,22 @@ struct InertialPnPSettings {
   int32_t max_iteration = 20;
   int32_t min_observations = 25;
 };
+
+inline constexpr params::FieldInfo kInertialPnPSettingsFields[] = {
+    params::Field<&InertialPnPSettings::robustifier_scale>("robustifier_scale")
+        .Range(0, 1e6)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Robustifier scale for inertial PnP reprojection residuals."),
+    params::Field<&InertialPnPSettings::max_iteration>("max_iteration")
+        .Range(0, 1000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Maximum inertial PnP solver iterations."),
+    params::Field<&InertialPnPSettings::min_observations>("min_observations")
+        .Range(0, 100000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Minimum number of observations required to attempt inertial PnP."),
+};
+static_assert(params::FieldCount<InertialPnPSettings>() == std::size(kInertialPnPSettingsFields));
 
 class InertialPnP {
 public:

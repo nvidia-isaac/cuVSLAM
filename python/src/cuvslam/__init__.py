@@ -73,6 +73,9 @@ from ._cuvslam import (
     is_cuda_build,
     set_verbosity,
     warm_up_gpu,
+    resolve_params,
+    param_schema,
+    param_help,
     Pose,
     Distortion,
     Camera,
@@ -90,7 +93,7 @@ from ._cuvslam import (
     VprVocabularyBuilder)
 from . import _cuvslam as _core
 
-# Python helper functions for file-based config loading
+# Python helpers for the tools: the --profile, --set and --help-params options
 from . import utils
 
 
@@ -138,6 +141,9 @@ __all__ = [
     'build_anyloc_engine',
     'get_version',
     'is_cuda_build',
+    'resolve_params',
+    'param_schema',
+    'param_help',
     'set_verbosity',
     'warm_up_gpu',
     'Pose',

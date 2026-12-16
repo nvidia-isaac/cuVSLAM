@@ -35,14 +35,12 @@ STEPS = 30       # Number of steps
 def end_with_pending_requests(use_tracker, queue):
     """Drops an async session right after queuing requests, and reports how each request ended."""
     rig = vslam.Rig(data.generate_stereo_camera(W, H, BASELINE), [vslam.ImuCalibration()])
-    slam_cfg = vslam.Slam.Config(sync_mode=False)
     if use_tracker:
-        odom_cfg = vslam.Odometry.Config(odometry_mode=vslam.Odometry.OdometryMode.Multicamera,
-                                         rectified_stereo_camera=True, async_sba=True)
-        session = [vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamRealtime, odom_cfg, slam_cfg)]
+        params = {"odometry.odometry_mode": "multicamera", "odometry.sof.rectified_stereo_camera": True}
+        session = [vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamRealtime, params)]
         session.append(session[0].slam)
     else:
-        session = [vslam.Slam(rig, [0], slam_cfg)]
+        session = [vslam.Slam(rig, [0], {"slam.reproduce_mode": False})]
     images = [np.zeros((H, W), dtype=np.uint8)] * 2
     settings = vslam.Slam.LocalizationSettings(horizontal_search_radius=0.25, vertical_search_radius=0.25,
                                                horizontal_step=0.0625, vertical_step=0.0625, angular_step_rads=0.03125)
@@ -138,17 +136,15 @@ class TestMap(unittest.TestCase):
 
     ### Helper methods for map creation and localization
 
-    def get_localization_configs(self):
-        """Get configurations for localization mode."""
-        odom_cfg = vslam.Odometry.Config()
-        odom_cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        odom_cfg.rectified_stereo_camera = True
-        odom_cfg.async_sba = False
-        odom_cfg.use_gpu = self.use_gpu
-
-        slam_cfg = vslam.Slam.Config()
-        slam_cfg.sync_mode = True
-        slam_cfg.use_gpu = self.use_gpu
+    def get_localization_params(self):
+        """Get the tracker params and localization settings for localization mode."""
+        params = {
+            "odometry.odometry_mode": "multicamera",
+            "odometry.sof.rectified_stereo_camera": True,
+            "odometry.use_gpu": self.use_gpu,
+            "slam.use_gpu": self.use_gpu,
+            "slam.enable_reading_internals": True,  # for get_landmarks
+        }
 
         loc_settings = vslam.Slam.LocalizationSettings(
             horizontal_search_radius=0.25,
@@ -158,7 +154,7 @@ class TestMap(unittest.TestCase):
             angular_step_rads=0.03125
         )
 
-        return odom_cfg, slam_cfg, loc_settings
+        return params, loc_settings
 
     def map_path(self, name):
         return os.path.join(self.temp_dir, name)
@@ -175,8 +171,8 @@ class TestMap(unittest.TestCase):
         """Create and save a map using image generator. Returns the ids of its landmarks."""
 
         # Configure tracker for map creation
-        odom_cfg, slam_cfg, _ = self.get_localization_configs()
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params, _ = self.get_localization_params()
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
         tracker.slam.get_landmarks(vslam.Slam.DataLayer.Map)  # the first call enables the layer
 
         subplots = None
@@ -221,8 +217,8 @@ class TestMap(unittest.TestCase):
         Try to localize in the map created by create_map.
         Returns True if localization was successful.
         """
-        odom_cfg, slam_cfg, loc_settings = self.get_localization_configs()
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params, loc_settings = self.get_localization_params()
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
 
         images, z = img.generate_zoomed_images(step)
         timestamp = step * 1_000_000
@@ -245,8 +241,8 @@ class TestMap(unittest.TestCase):
 
     def map_layer_after_localizing(self, img: data.ImageGenerator, map_name: str, step: int) -> set[int]:
         """Landmark ids of the Map layer a new session publishes once it localizes in the map at `step`."""
-        odom_cfg, slam_cfg, loc_settings = self.get_localization_configs()
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params, loc_settings = self.get_localization_params()
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
         tracker.slam.get_landmarks(vslam.Slam.DataLayer.Map)  # the first call enables the layer
         images, z = img.generate_zoomed_images(step)
         timestamp = step * 1_000_000
@@ -289,7 +285,7 @@ class TestMap(unittest.TestCase):
 
         self.create_map(img, 'map')
 
-        _, _, loc_settings = self.get_localization_configs()
+        _, loc_settings = self.get_localization_params()
         self.add_debug(f"Localization settings: {loc_settings}")
 
         self.assertTrue(any(self.try_localize(img, 'map', i, perturb=False) for i in range(0, 10)))
@@ -309,8 +305,8 @@ class TestMap(unittest.TestCase):
         step = localizing[0]
 
         # A new session localizes in the map half a second later and saves its map right away
-        odom_cfg, slam_cfg, loc_settings = self.get_localization_configs()
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params, loc_settings = self.get_localization_params()
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
         tracker.slam.get_landmarks(vslam.Slam.DataLayer.Map)  # the first call enables the layer
         offset = 500_000_000
         images, z = img.generate_zoomed_images(step)
@@ -339,10 +335,10 @@ class TestMap(unittest.TestCase):
 
     def test_flush_map_saves_the_map_at_map_path(self):
         img = data.ImageGenerator(self.rig.cameras, 30)
-        odom_cfg, slam_cfg, _ = self.get_localization_configs()
+        params, _ = self.get_localization_params()
         attached = self.map_path('attached')
-        slam_cfg.map_path = attached  # a string_view: `attached` keeps the str alive
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params["slam.map_path"] = attached
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
         for i in range(STEPS):
             images, _ = img.generate_zoomed_images(i)
             tracker.track(i * 1_000_000, images)
@@ -361,8 +357,8 @@ class TestMap(unittest.TestCase):
         self.assertIsNotNone(step)
 
         # A new session localizes in the map and keeps mapping into it
-        odom_cfg, slam_cfg, loc_settings = self.get_localization_configs()
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params, loc_settings = self.get_localization_params()
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
         tracker.slam.get_landmarks(vslam.Slam.DataLayer.Map)  # the first call enables the layer
         offset = 500_000_000
         images, z = img.generate_zoomed_images(step)
@@ -397,12 +393,10 @@ class TestMap(unittest.TestCase):
         self.assertIsNotNone(step)
 
         # Requests run on the SLAM thread
-        odom_cfg, slam_cfg, loc_settings = self.get_localization_configs()
-        odom_cfg.async_sba = True
-        slam_cfg.sync_mode = False
+        params, loc_settings = self.get_localization_params()
         own = self.map_path('own')
-        slam_cfg.map_path = own  # a string_view: `own` keeps the str alive
-        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamRealtime, odom_cfg, slam_cfg)
+        params["slam.map_path"] = own
+        tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamRealtime, params)
 
         for i in range(20):
             images, _ = img.generate_zoomed_images(i)
@@ -449,14 +443,14 @@ class TestMap(unittest.TestCase):
         self.end_with_pending_requests(True, "slam, tracker")
 
     def check_requests_report_their_outcome(self, sync_mode):
-        slam = vslam.Slam(self.rig, [0], vslam.Slam.Config(sync_mode=sync_mode))
+        slam = vslam.Slam(self.rig, [0], {"slam.reproduce_mode": sync_mode})
         images = [np.zeros((H, W), dtype=np.uint8)] * self.num_cameras
-        _, _, settings = self.get_localization_configs()
+        _, settings = self.get_localization_params()
 
         # There is no map, so localizing and flushing fail, but SLAM still runs them
         localization = slam.localize_in_map("/nonexistent/cuvslam/map", 0, vslam.Pose(), images, settings)
         flush = slam.flush_map()
-        place = slam.recognize_place_by_frame(images, 0)  # use_vpr is off, so it reports an error
+        place = slam.recognize_place_by_frame(images, 0)  # place recognition is off, so it reports an error
         save = slam.save_map(self.map_path('map'))
         if sync_mode:
             for request in (localization, flush, place, save):
@@ -467,7 +461,7 @@ class TestMap(unittest.TestCase):
         self.assertTrue(localization.error_message)
         self.assertFalse(flush.result(timeout=60))
         self.assertIsNone(place.result(timeout=60))
-        self.assertIn("use_vpr", place.error_message)
+        self.assertIn("vpr_options.enabled", place.error_message)
         self.assertTrue(save.result(timeout=60))
         for request in (localization, flush, place, save):
             self.assertTrue(request.done())
@@ -480,7 +474,7 @@ class TestMap(unittest.TestCase):
         self.check_requests_report_their_outcome(sync_mode=True)
 
     def test_request_rejects_a_negative_timeout(self):
-        slam = vslam.Slam(self.rig, [0], vslam.Slam.Config(sync_mode=True))
+        slam = vslam.Slam(self.rig, [0], {"slam.reproduce_mode": True})
         request = slam.flush_map()
         with self.assertRaises(ValueError):
             request.wait(timeout=-1)

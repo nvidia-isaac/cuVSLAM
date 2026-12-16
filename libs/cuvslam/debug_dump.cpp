@@ -35,6 +35,7 @@
 #include "sof/image_manager.h"
 
 #include "cuvslam/internal.h"
+#include "params/value_set.h"
 #include "version.h"
 
 namespace cuvslam {
@@ -78,7 +79,8 @@ void ConvertRgbToGray(uint8_t* dst, size_t dpitch, const uint8_t* src, size_t sp
 }
 }  // namespace
 
-void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, const Odometry::Config& cfg) {
+void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, const odom::Settings& settings,
+                       const std::vector<ParamValue>& params) {
   if (input_dump_root_dir.empty()) {
     return;
   }
@@ -100,7 +102,8 @@ void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, c
   if (ec) {
     std::cout << "Failed to create " << (dir / "images").string() << std::endl;
   }
-  if (cfg.odometry_mode == Odometry::OdometryMode::RGBD) {
+  const bool rgbd = settings.odometry_mode == odom::OdometryMode::RGBD;
+  if (rgbd) {
     std::filesystem::create_directory(dir / "depths", ec);
     if (ec) {
       std::cout << "Failed to create " << (dir / "depths").string() << std::endl;
@@ -146,62 +149,39 @@ void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, c
       }
     }
 
-    if (cfg.odometry_mode == Odometry::OdometryMode::RGBD && (uint32_t)cfg.rgbd_settings.depth_camera_id == c) {
+    if (rgbd && static_cast<uint32_t>(settings.rgbd_settings.depth_camera_id) == c) {
       dst["depth_id"] = 0;
     }
   }
   // imu
-  if (cfg.odometry_mode == Odometry::OdometryMode::Inertial) {
-    Json::Value& dst_cfg = root[0]["imu"];
-    dst_cfg["measurements"] = "IMU.jsonl";
-    {
-      // rig_from_imu
-      Isometry3T rig_from_imu = ConvertPoseToIsometry(rig.imus[0].rig_from_imu);
-      for (int y = 0; y < 3; y++) {
-        for (int x = 0; x < 4; x++) {
-          dst_cfg["transform"][y][x] = rig_from_imu(y, x);
-        }
+  if (settings.odometry_mode == odom::OdometryMode::Inertial ||
+      (settings.odometry_mode == odom::OdometryMode::Multisensor && !rig.imus.empty())) {
+    Json::Value& dst_imu = root[0]["imu"];
+    dst_imu["measurements"] = "IMU.jsonl";
+    // rig_from_imu
+    Isometry3T rig_from_imu = ConvertPoseToIsometry(rig.imus[0].rig_from_imu);
+    for (int y = 0; y < 3; y++) {
+      for (int x = 0; x < 4; x++) {
+        dst_imu["transform"][y][x] = rig_from_imu(y, x);
       }
     }
+    dst_imu["gyroscope_noise_density"] = rig.imus[0].gyroscope_noise_density;
+    dst_imu["gyroscope_random_walk"] = rig.imus[0].gyroscope_random_walk;
+    dst_imu["accelerometer_noise_density"] = rig.imus[0].accelerometer_noise_density;
+    dst_imu["accelerometer_random_walk"] = rig.imus[0].accelerometer_random_walk;
+    dst_imu["frequency"] = rig.imus[0].frequency;
   }
 
-  // configuration
+  // Every odometry parameter, so that ResolveParams() with this EDEX file reproduces the run.
   {
-    Json::Value& dst_cfg = root[0]["configuration"];
-
-    dst_cfg["use_motion_model"] = cfg.use_motion_model;
-    dst_cfg["use_denoising"] = cfg.use_denoising;
-    dst_cfg["use_gpu"] = cfg.use_gpu;
-    dst_cfg["async_sba"] = cfg.async_sba;
-    dst_cfg["rectified_stereo_camera"] = cfg.rectified_stereo_camera;
-    dst_cfg["enable_observations_export"] = cfg.enable_observations_export;
-    dst_cfg["enable_landmarks_export"] = cfg.enable_landmarks_export;
-    dst_cfg["enable_final_landmarks_export"] = cfg.enable_final_landmarks_export;
-    dst_cfg["debug_imu_mode"] = cfg.debug_imu_mode;
-    dst_cfg["max_frame_delta_s"] = cfg.max_frame_delta_s;
-    dst_cfg["multicam_mode"] = ToUnderlying(cfg.multicam_mode);
-    dst_cfg["odometry_mode"] = ToUnderlying(cfg.odometry_mode);
-    dst_cfg["min_depth"] = cfg.min_depth;
-    dst_cfg["max_depth"] = cfg.max_depth;
-    dst_cfg["rgbd_settings"]["depth_scale_factor"] = cfg.rgbd_settings.depth_scale_factor;
-    dst_cfg["rgbd_settings"]["depth_camera_id"] = cfg.rgbd_settings.depth_camera_id;
-    dst_cfg["rgbd_settings"]["enable_depth_stereo_tracking"] = cfg.rgbd_settings.enable_depth_stereo_tracking;
-    if ((cfg.odometry_mode == Odometry::OdometryMode::Inertial ||
-         cfg.odometry_mode == Odometry::OdometryMode::Multisensor) &&
-        !rig.imus.empty()) {
-      dst_cfg["imu"]["gyroscope_noise_density"] = rig.imus[0].gyroscope_noise_density;
-      dst_cfg["imu"]["gyroscope_random_walk"] = rig.imus[0].gyroscope_random_walk;
-      dst_cfg["imu"]["accelerometer_noise_density"] = rig.imus[0].accelerometer_noise_density;
-      dst_cfg["imu"]["accelerometer_random_walk"] = rig.imus[0].accelerometer_random_walk;
-      dst_cfg["imu"]["frequency"] = rig.imus[0].frequency;
-    }
-    if (cfg.odometry_mode == Odometry::OdometryMode::Multisensor) {
-      Json::Value depth_cams(Json::arrayValue);
-      for (int32_t id : cfg.multisensor_settings.depth_camera_ids) depth_cams.append(id);
-      dst_cfg["multisensor_settings"]["depth_camera_ids"] = depth_cams;
-      dst_cfg["multisensor_settings"]["depth_scale_factor"] = cfg.multisensor_settings.depth_scale_factor;
-      dst_cfg["multisensor_settings"]["enable_depth_stereo_tracking"] =
-          cfg.multisensor_settings.enable_depth_stereo_tracking;
+    Json::Value& dst_params = root[0]["params"];
+    dst_params = Json::Value(Json::objectValue);
+    for (const ParamValue& param : params) {
+      Json::Value value;
+      std::string error;
+      if (params::ParseJson(param.value, &value, &error)) {
+        dst_params[param.key] = value;
+      }
     }
   }
   {
@@ -209,8 +189,8 @@ void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, c
     for (Json::ArrayIndex c = 0; c < rig.cameras.size(); c++) {
       root[1]["sequence"][c] = "images/cam" + std::to_string(c) + ".00000.tga";
     }
-    if (cfg.odometry_mode == Odometry::OdometryMode::RGBD) {
-      auto depth_cam_id = cfg.rgbd_settings.depth_camera_id;
+    if (rgbd) {
+      auto depth_cam_id = settings.rgbd_settings.depth_camera_id;
       root[1]["depth_sequence"][depth_cam_id] = "depths/cam" + std::to_string(depth_cam_id) + ".00000.npy";
     }
   }

@@ -49,6 +49,7 @@ set(LIBS
     pipelines
     map
     imu
+    params
     cnpy::cnpy
     )
 
@@ -70,6 +71,8 @@ set(SOURCES
     cuvslam_gpu.cpp
     cuvslam_gpu.h
     internal.h
+    param_catalog.cpp
+    param_catalog.h
     debug_dump.cpp
     debug_dump.h
     ground_constraint2.cpp

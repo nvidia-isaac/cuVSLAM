@@ -26,6 +26,8 @@
 
 namespace cuvslam::launcher {
 
-std::unique_ptr<launcher::BaseLauncher> CreateLauncher(ICameraRig& rig, const odom::Settings& svo_settings);
+// The launcher for odometry.odometry_mode. It keeps a reference to `setup`, which must outlive it. Only the
+// multisensor launcher writes to it: it resolves the multisensor fields and the SBA mode before its odometry starts.
+std::unique_ptr<launcher::BaseLauncher> CreateLauncher(ICameraRig& rig, Setup& setup);
 
 }  // namespace cuvslam::launcher

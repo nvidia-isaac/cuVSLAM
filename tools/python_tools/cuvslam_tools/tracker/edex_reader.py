@@ -23,7 +23,6 @@ import numpy as np
 from PIL import Image
 import tarfile
 from typing import List, Optional
-import cuvslam as vslam
 
 from cuvslam_tools.tracker import conversions as conv
 from cuvslam_tools.tracker import depth_config
@@ -487,7 +486,7 @@ class EdexReader(DatasetReader):
             config_data: Configuration data loaded from stereo.edex
 
         Returns:
-            Odometry.RGBDSettings object
+            depth_config.RgbdSettings, the odometry.rgbd_settings.* values
 
         Raises:
             ValueError: If config_data structure is invalid or required fields are missing
@@ -501,12 +500,11 @@ class EdexReader(DatasetReader):
                 "and 'depth_id' fields."
             ) from e
 
-        rgbd_settings = vslam.Odometry.RGBDSettings()
-        rgbd_settings.depth_camera_id = depth_config.single_depth_camera_id(description)
-        rgbd_settings.depth_scale_factor = description.scale_factor
-        rgbd_settings.enable_depth_stereo_tracking = description.enable_depth_stereo_tracking
-
-        return rgbd_settings
+        return depth_config.RgbdSettings(
+            depth_camera_id=depth_config.single_depth_camera_id(description),
+            depth_scale_factor=description.scale_factor,
+            enable_depth_stereo_tracking=description.enable_depth_stereo_tracking,
+        )
 
     def _parse_multisensor_settings(self, config_data):
         """Parse Multisensor settings from stereo.edex config.
@@ -515,8 +513,9 @@ class EdexReader(DatasetReader):
             config_data: Configuration data loaded from stereo.edex
 
         Returns:
-            Odometry.MultisensorSettings object, whose depth_camera_ids is empty for
-            a rig without depth cameras, which Multisensor accepts if a camera pair overlaps
+            depth_config.MultisensorSettings, the odometry.multisensor_settings.* values, whose
+            depth_camera_ids is empty for a rig without depth cameras, which Multisensor accepts
+            if a camera pair overlaps
 
         Raises:
             ValueError: If config_data structure is invalid
@@ -529,16 +528,11 @@ class EdexReader(DatasetReader):
                 "Please ensure the configuration file has the correct structure with a 'cameras' field."
             ) from e
 
-        multisensor_settings = vslam.Odometry.MultisensorSettings()
-        multisensor_settings.depth_camera_ids = depth_config.select_depth_camera_ids(
-            description.camera_ids, self.camera_id_map
+        # enable_depth_stereo_tracking keeps its default of True.
+        return depth_config.MultisensorSettings(
+            depth_camera_ids=depth_config.select_depth_camera_ids(description.camera_ids, self.camera_id_map),
+            depth_scale_factor=description.scale_factor,
         )
-        multisensor_settings.depth_scale_factor = description.scale_factor
-        # enable_depth_stereo_tracking keeps the binding default of True, matching
-        # MultisensorCameraLauncher, which forces those cross-camera tracks on
-        # regardless of the global flag.
-
-        return multisensor_settings
 
     @staticmethod
     def _convert_depth_to_uint16(depth: np.ndarray) -> np.ndarray:

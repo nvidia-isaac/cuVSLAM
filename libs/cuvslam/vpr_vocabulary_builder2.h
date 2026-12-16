@@ -19,34 +19,35 @@
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 #include "cuvslam/cuvslam2.h"
 
 namespace cuvslam {
 
 /**
- * @brief Fits the place recognition vocabulary of one operating domain, for `Slam::VprSettings::vocabulary_path`
+ * @brief Fits the place recognition vocabulary of one operating domain, for `slam.vpr_options.vocabulary_path`
  *
  * Fits it as a session fits its own, to images spread over recordings of the domain. Needs what
- * `Slam::Config::use_vpr` needs. Not thread safe.
+ * `slam.vpr_options.enabled` needs. Not thread safe.
  */
 class CUVSLAM_API VprVocabularyBuilder {
 public:
   /**
    * Load the engine; sessions need an engine of the same network.
-   * @param[in] settings `model_path`, and `vocabulary_min_keyframes` and `vocabulary_max_keyframes` counted in
-   * images; the rest is ignored
-   * @throws std::invalid_argument if `vocabulary_min_keyframes` is 0 or above `vocabulary_max_keyframes`
+   * @param[in] params `slam.vpr_options.model_path`, and `slam.vpr_options.min_training_keyframes` and
+   * `slam.vpr_options.max_training_keyframes` counted in images; the other keys are checked and ignored
+   * @throws std::invalid_argument if a parameter is invalid, or the minimum is above the maximum
    * @throws std::runtime_error if the engine cannot be loaded, or cuVSLAM was built without TensorRT
    */
-  explicit VprVocabularyBuilder(const Slam::VprSettings& settings);
+  explicit VprVocabularyBuilder(const std::vector<ParamValue>& params);
 
   /**
    * Destructor
    */
   ~VprVocabularyBuilder();
 
-  /// @return most images fitted to, `Slam::VprSettings::vocabulary_max_keyframes`; spread them out
+  /// @return most images fitted to, `slam.vpr_options.max_training_keyframes`; spread them out
   uint32_t GetCapacity() const;
 
   /**
@@ -60,7 +61,7 @@ public:
   /**
    * Fit the vocabulary to the images added (first call only), then write it to `path`.
    * @param[in] path vocabulary file to write
-   * @throws std::invalid_argument with fewer than `Slam::VprSettings::vocabulary_min_keyframes` images
+   * @throws std::invalid_argument with fewer than `slam.vpr_options.min_training_keyframes` images
    * @throws std::runtime_error if `path` cannot be written
    */
   void Save(std::string_view path);

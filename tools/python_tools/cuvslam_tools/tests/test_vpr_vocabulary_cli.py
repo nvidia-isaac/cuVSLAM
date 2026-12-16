@@ -124,7 +124,6 @@ class TestVprVocabularyCli(unittest.TestCase):
     def _stub_cuvslam(self, builder):
         """Stand in for the binding and the EDEX reader; returns the patch, the stubbed binding and the reader mock."""
         vslam = types.ModuleType("cuvslam")
-        vslam.Slam = types.SimpleNamespace(VprSettings=mock.Mock())
         vslam.VprVocabularyBuilder = mock.Mock(return_value=builder)
         reader_class = mock.Mock(side_effect=lambda sequence, stereo_edex: _FakeReader(sequence, range(10)))
         edex_reader = types.ModuleType("cuvslam_tools.tracker.edex_reader")
@@ -172,9 +171,8 @@ class TestVprVocabularyCli(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         reader_class.assert_called_once_with(self.sequence, stereo_edex=os.path.join(self.sequence, "stereo.edex"))
-        # Only the engine is passed; the rest of the settings keep the binding's defaults.
-        vslam.Slam.VprSettings.assert_called_once_with(model_path=self.engine)
-        vslam.VprVocabularyBuilder.assert_called_once_with(vslam.Slam.VprSettings.return_value)
+        # Only the engine is passed; the other parameters keep their defaults.
+        vslam.VprVocabularyBuilder.assert_called_once_with({"slam.vpr_options.model_path": self.engine})
         self.assertEqual(builder.calls[-1], ("save", self.output))
         self.assertIn(f"{self.sequence}: 8 images", stdout.getvalue())
 

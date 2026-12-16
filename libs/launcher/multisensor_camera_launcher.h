@@ -24,14 +24,19 @@
 namespace cuvslam::launcher {
 class MultisensorCameraLauncher : public MultiCameraBaseLauncher {
 public:
-  MultisensorCameraLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings);
+  // Unlike the other launchers, it writes to the tool's settings: SetupTracker resolves the multisensor fields and the
+  // SBA mode before the odometry reads them.
+  MultisensorCameraLauncher(ICameraRig& cameraRig, Setup& setup);
 
 protected:
   void SetupTracker(const odom::Settings& svo_settings, bool use_gpu) override;
 
-  bool launch_vo(Isometry3T& delta, Matrix6T& pose_info, const odom::TrackPerFrameSettings& per_frame) override;
+  bool launch_vo(Isometry3T& delta, Matrix6T& pose_info) override;
   const odom::IVisualOdometry::VOFrameStat& last_vo_stat() override;
 
   std::unique_ptr<odom::MultisensorOdometry> tracker;
+
+private:
+  odom::Settings& settings_;  // setup_.odometry, writable
 };
 }  // namespace cuvslam::launcher

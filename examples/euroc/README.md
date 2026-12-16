@@ -4,22 +4,22 @@ This tutorial demonstrates how to run PyCuVSLAM Stereo-Inertial Visual Odometry 
 
 ## Visual Tracking Modes
 
-PyCuVSLAM supports multiple visual tracking modes. You can specify the desired tracking mode through the `cuvslam.Odometry.Config` object when initializing visual tracking. Tracking modes can be set either by using enumeration values or directly using their respective names:
+PyCuVSLAM supports multiple visual tracking modes. You can specify the desired tracking mode through the `odometry.odometry_mode` parameter when initializing visual tracking. Tracking modes are set by their names:
 
-* **Stereo**: Visual tracking using stereo cameras. This mode can be extended to multiple stereo cameras (*PyCuVSLAM default mode*, set as `OdometryMode(0)` or `OdometryMode.Multicamera`)
+* **Stereo**: Visual tracking using stereo cameras. This mode can be extended to multiple stereo cameras (*PyCuVSLAM default mode*, set as `"multicamera"`)
 
-* **Stereo-Inertial**: Visual-inertial tracking using stereo cameras combined with IMU data (set as `OdometryMode(1)` or `OdometryMode.Inertial`)
+* **Stereo-Inertial**: Visual-inertial tracking using stereo cameras combined with IMU data (set as `"inertial"`)
 
-* **Mono-Depth (RGB-D)**: Visual tracking using a monocular camera and depth images (set as `OdometryMode(2)` or `OdometryMode.RGBD`)
+* **Mono-Depth (RGB-D)**: Visual tracking using a monocular camera and depth images (set as `"rgbd"`)
 
-* **Monocular**: Visual tracking using a monocular camera. This mode provides accurate camera rotation estimation but does not estimate scale. (set as `OdometryMode(3)` or `OdometryMode.Mono`)
+* **Monocular**: Visual tracking using a monocular camera. This mode provides accurate camera rotation estimation but does not estimate scale. (set as `"mono"`)
 
-* **Multisensor**: Unified mode that accepts at least one RGB-D camera or one overlapping camera pair, with optional additional RGB/RGB-D cameras and one IMU (set as `OdometryMode(4)` or `OdometryMode.Multisensor`). Requires a cuNLS-enabled build, currently requires the pinhole model for RGB-D cameras (cameras without depth can use any distortion model), and is configured via `MultisensorSettings`. See [examples/multisensor/](../multisensor/README.md) for a runnable walkthrough.
+* **Multisensor**: Unified mode that accepts at least one RGB-D camera or one overlapping camera pair, with optional additional RGB/RGB-D cameras and one IMU (set as `"multisensor"`). Requires a cuNLS-enabled build, currently requires the pinhole model for RGB-D cameras (cameras without depth can use any distortion model), and is configured via the `odometry.multisensor_settings.*` parameters. See [examples/multisensor/](../multisensor/README.md) for a runnable walkthrough.
 
-PyCuVSLAM exercises four modes on the EuRoC MAV dataset — Stereo (`Multicamera`), Stereo-Inertial (`Inertial`), Monocular (`Mono`), and `Multisensor` with the unrectified stereo pair and IMU — because *Mono-Depth* has no aligned depth stream (see the [TUM-RGBD dataset example](../tum/README.md)). For Multisensor with RGB-D cameras, see its own [example](../multisensor/README.md). You can try different tracking modes by modifying the following line in `track_euroc.py`:
+PyCuVSLAM exercises four modes on the EuRoC MAV dataset — Stereo (`multicamera`), Stereo-Inertial (`inertial`), Monocular (`mono`), and `multisensor` with the unrectified stereo pair and IMU — because *Mono-Depth* has no aligned depth stream (see the [TUM-RGBD dataset example](../tum/README.md)). For Multisensor with RGB-D cameras, see its own [example](../multisensor/README.md). You can try different tracking modes by modifying the following line in `track_euroc.py`:
 
 ```python
-euroc_tracking_mode = cuvslam.Odometry.OdometryMode(1)
+euroc_tracking_mode = "inertial"
 ```
 
 ## Distortion Models
@@ -33,7 +33,7 @@ PyCuVSLAM supports several distortion models. Each model is specified by name al
 
 The example provided in this repository uses the **Brown** model for the original dataset calibration and the **Fisheye** model for [updated calibrations](./sensor_cam1.yaml) provided in repository. To achieve results similar to those shown in the [cuVSLAM technical report](https://arxiv.org/html/2506.04359v3#S3.T2), use the recalibrated camera and imu parameters.
 
-> **Note**: Ensure the correct number and order of distortion coefficients when initializing your cameras. If you experience poor tracking performance with unrectified cameras, consider testing with `OdometryMode.Mono`. This mode typically yields smoother trajectories and accurate rotational poses when camera parameters are correct
+> **Note**: Ensure the correct number and order of distortion coefficients when initializing your cameras. If you experience poor tracking performance with unrectified cameras, consider testing with the `mono` mode. This mode typically yields smoother trajectories and accurate rotational poses when camera parameters are correct
 
 ## Set Up the PyCuVSLAM Environment
 

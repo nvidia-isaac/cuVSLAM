@@ -16,21 +16,18 @@
  */
 
 #include "cuvslam/cuvslam2.h"
-#include "cuvslam/cuvslam2_internal.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <exception>
 #include <limits>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include "common/error.h"
 #include "common/isometry.h"
-#include "common/parse_utils.h"
 #include "common/rerun.h"
 #include "math/twist_to_angle.h"
 #include "odometry/increment_pose.h"
@@ -51,37 +48,19 @@
 
 #include "cuvslam/debug_dump.h"
 #include "cuvslam/internal.h"
+#include "cuvslam/param_catalog.h"
 
 namespace cuvslam {
 
 namespace {
 
-std::string_view TrackOptionName(std::string_view expression) {
-  constexpr std::string_view internals_prefix = "internals.";
-  if (expression.substr(0, internals_prefix.size()) == internals_prefix) {
-    return expression.substr(internals_prefix.size());
-  }
-  return expression;
-}
-
-int32_t RequireNonNegative(int32_t value, std::string_view expression) {
-  if (value < 0) {
-    const std::string_view name = TrackOptionName(expression);
-    throw std::invalid_argument("Internals::" + std::string(name) + " must be non-negative");
-  }
-  return value;
-}
-
-#define REQUIRE_NON_NEGATIVE(x) RequireNonNegative((x), #x)
-
 #ifdef USE_RERUN
-bool Camera0ProvidesDepth(Odometry::OdometryMode mode, const Odometry::RGBDSettings& rgbd_settings,
-                          const Odometry::MultisensorSettings& multisensor_settings) {
-  if (mode == Odometry::OdometryMode::RGBD) {
-    return rgbd_settings.depth_camera_id == 0;
+bool Camera0ProvidesDepth(const odom::Settings& settings) {
+  if (settings.odometry_mode == odom::OdometryMode::RGBD) {
+    return settings.rgbd_settings.depth_camera_id == 0;
   }
-  if (mode == Odometry::OdometryMode::Multisensor) {
-    const auto& ids = multisensor_settings.depth_camera_ids;
+  if (settings.odometry_mode == odom::OdometryMode::Multisensor) {
+    const auto& ids = settings.multisensor_settings.depth_camera_ids;
     return std::find(ids.begin(), ids.end(), 0) != ids.end();
   }
   return false;
@@ -130,74 +109,6 @@ void LogCamera0Depth(const std::vector<Image>& depths, float depth_scale_factor)
   recording.log(pipelines::kCamera0DepthEntity, rerun::DepthImage::clear_fields());
 }
 #endif
-
-// Builds a TrackPerFrameSettings from per-frame options. Internals always carries concrete
-// values; pass Internals{} to use all defaults. Add new per-frame categories to
-// TrackPerFrameSettings rather than adding parameters here or to track().
-odom::TrackPerFrameSettings BuildTrackFrameSettings(const cuvslam::internal::Internals& internals) {
-  odom::TrackPerFrameSettings result;
-  result.sof.num_desired_tracks = internals.num_desired_tracks;
-  result.sof.border_top = internals.border_top;
-  result.sof.border_bottom = internals.border_bottom;
-  result.sof.border_left = internals.border_left;
-  result.sof.border_right = internals.border_right;
-  result.sof.box3_prefilter = internals.box3_prefilter;
-  result.sof.ransac_filter = internals.ransac_filter;
-  result.kf.survivor_from_last = internals.kf_survivor_from_last;
-  result.kf.max_timedelta_between_kfs_s = internals.kf_max_timedelta_between_kfs_s;
-  result.kf.override_frame_selection = internals.kf_override_frame_selection;
-  result.vo_pnp.lambda = internals.vo_pnp_lambda;
-  result.vo_pnp.huber = internals.vo_pnp_huber;
-  result.vo_pnp.max_iteration = REQUIRE_NON_NEGATIVE(internals.vo_pnp_max_iteration);
-  result.vo_pnp.recalculate_cov = internals.vo_pnp_recalculate_cov;
-  result.vo_pnp.filter_new_observations = internals.vo_pnp_filter_new_observations;
-  result.vo_pnp.max_obs_per_camera = REQUIRE_NON_NEGATIVE(internals.vo_pnp_max_obs_per_camera);
-  result.vo_pnp.point_z_thresh = internals.vo_pnp_point_z_thresh;
-  result.vo_pnp.min_observations = REQUIRE_NON_NEGATIVE(internals.vo_pnp_min_observations);
-  result.vo_pnp.cost_thresh = internals.vo_pnp_cost_thresh;
-  result.inertial_stereo_pnp.lambda = internals.inertial_stereo_pnp_lambda;
-  result.inertial_stereo_pnp.huber = internals.inertial_stereo_pnp_huber;
-  result.inertial_stereo_pnp.max_iteration = REQUIRE_NON_NEGATIVE(internals.inertial_stereo_pnp_max_iteration);
-  result.inertial_stereo_pnp.recalculate_cov = internals.inertial_stereo_pnp_recalculate_cov;
-  result.inertial_stereo_pnp.filter_new_observations = internals.inertial_stereo_pnp_filter_new_observations;
-  result.inertial_stereo_pnp.max_obs_per_camera =
-      REQUIRE_NON_NEGATIVE(internals.inertial_stereo_pnp_max_obs_per_camera);
-  result.inertial_stereo_pnp.point_z_thresh = internals.inertial_stereo_pnp_point_z_thresh;
-  result.inertial_stereo_pnp.min_observations = REQUIRE_NON_NEGATIVE(internals.inertial_stereo_pnp_min_observations);
-  result.inertial_stereo_pnp.cost_thresh = internals.inertial_stereo_pnp_cost_thresh;
-  result.imu_pnp.robustifier_scale = internals.imu_pnp_robustifier_scale;
-  result.imu_pnp.max_iteration = REQUIRE_NON_NEGATIVE(internals.imu_pnp_max_iteration);
-  result.imu_pnp.min_observations = REQUIRE_NON_NEGATIVE(internals.imu_pnp_min_observations);
-#ifdef USE_CUDA
-  result.icp.lambda = internals.icp_lambda;
-  result.icp.huber_vis = internals.icp_huber_vis;
-  result.icp.huber_depth = internals.icp_huber_depth;
-  result.icp.max_iteration = REQUIRE_NON_NEGATIVE(internals.icp_max_iteration);
-  result.icp.cost_thresh = internals.icp_cost_thresh;
-  result.icp.min_scale_level = REQUIRE_NON_NEGATIVE(internals.icp_min_scale_level);
-  result.icp.max_scale_level = REQUIRE_NON_NEGATIVE(internals.icp_max_scale_level);
-  result.icp.num_iters_per_scale = REQUIRE_NON_NEGATIVE(internals.icp_num_iters_per_scale);
-  result.icp.blending_alpha = internals.icp_blending_alpha;
-#endif
-  return result;
-}
-
-#undef REQUIRE_NON_NEGATIVE
-
-// TODO(vikuznetsov): Remove camera::MulticameraMode & reuse cuvslam enum? What about Manual mode hidden from
-// cuvslam API?
-camera::MulticameraMode ToMulticamMode(Odometry::MulticameraMode mode) {
-  switch (mode) {
-    case Odometry::MulticameraMode::Performance:
-      return camera::MulticameraMode::Performance;
-    case Odometry::MulticameraMode::Precision:
-      return camera::MulticameraMode::Precision;
-    case Odometry::MulticameraMode::Moderate:
-      return camera::MulticameraMode::Moderate;
-  }
-  throw std::invalid_argument{"Incorrect multicamera mode: " +
-                              std::to_string(ToUnderlying<Odometry::MulticameraMode>(mode))};
-}
 
 ImageEncoding ToImageEncoding(Image::Encoding mode) {
   switch (mode) {
@@ -501,10 +412,12 @@ void CheckMultisensorDepths(const Odometry::ImageSet& depths, bool use_gpu,
 }  // anonymous namespace
 
 // The vocabulary fit's limits, the same for a session and VprVocabularyBuilder.
-void CheckVocabularyFit(const Slam::VprSettings& settings) {
-  THROW_INVALID_ARG_IF(settings.vocabulary_min_keyframes == 0, "vocabulary_min_keyframes must be at least 1.");
-  THROW_INVALID_ARG_IF(settings.vocabulary_max_keyframes < settings.vocabulary_min_keyframes,
-                       "vocabulary_max_keyframes must be at least vocabulary_min_keyframes.");
+void CheckVocabularyFit(const slam::vpr::VprOptions& options) {
+  THROW_INVALID_ARG_IF(options.min_training_keyframes == 0,
+                       "slam.vpr_options.min_training_keyframes must be at least 1.");
+  THROW_INVALID_ARG_IF(options.max_training_keyframes < options.min_training_keyframes,
+                       "slam.vpr_options.max_training_keyframes must be at least "
+                       "slam.vpr_options.min_training_keyframes.");
 }
 
 // Copy a user image into a grayscale host VprImage, which VPR may keep after the call returns.
@@ -582,6 +495,8 @@ bool IsCudaBuild() {
 
 class Odometry::Impl {
 public:
+  // Every odometry.* value, in one place. Declared first, so it outlives the components that read it.
+  odom::Settings settings;
   // objects
   camera::Rig rig;  // rig and cameras_models
   camera::FrustumIntersectionGraph fig;
@@ -601,20 +516,15 @@ public:
   int64_t last_frame_timestamp_ns;
   Isometry3T last_delta{Isometry3T::Identity()};
   State::ContextMap image_contexts;
-  // debug
-  std::string debug_dump_directory;
-  int64_t max_frame_delta_ns;
   int64_t frame_sync_threshold_ns{1'000'000};  // 1 ms
-  // settings
-  odom::Settings svo_settings;  // construction-time settings passed to odometry components
-  bool use_gpu;
-  bool imu_fusion_enabled;
-  RGBDSettings rgbd_settings;
-  MultisensorSettings multisensor_settings;
-  Odometry::OdometryMode odometry_mode;
   // stats
-  bool enable_final_landmarks_export{false};
   std::unordered_map<uint64_t, Vector3f> final_landmarks;
+
+  // Inertial mode fuses the rig's IMU; Multisensor mode fuses it when the rig has one.
+  bool ImuFusionEnabled() const {
+    return settings.odometry_mode == odom::OdometryMode::Inertial ||
+           (settings.odometry_mode == odom::OdometryMode::Multisensor && settings.multisensor_settings.with_imu);
+  }
 
   // data helpers
 
@@ -653,42 +563,37 @@ Odometry::Odometry(Odometry&&) noexcept = default;
 
 Odometry::~Odometry() = default;
 
-Odometry::Odometry(const Rig& rig, const Config& cfg) {
-  THROW_INVALID_ARG_IF(cfg.use_gpu && !IsCudaBuild(), "use_gpu requires a build with CUDA support (USE_CUDA=ON)");
+Odometry::Odometry(const Rig& rig, const std::vector<ParamValue>& params) {
+  auto tracker{std::make_unique<Odometry::Impl>()};
+  odom::Settings& settings = tracker->settings;
+  // Every value starts at its default and params change it; keys of other components are skipped.
+  SetOrThrow(odom::kSettingsFields, &settings, params, params::Stage::kCreate);
+  const odom::OdometryMode mode = settings.odometry_mode;
+
+  THROW_INVALID_ARG_IF(settings.use_gpu && !IsCudaBuild(),
+                       "odometry.use_gpu requires a build with CUDA support (USE_CUDA=ON)");
   std::string message;
-  TracePrintIf(cfg.use_gpu && !CheckCudaCompatibility(message), "[WARNING] %s\n", message.c_str());
+  TracePrintIf(settings.use_gpu && !CheckCudaCompatibility(message), "[WARNING] %s\n", message.c_str());
   CheckCameras(rig);
 
-  THROW_INVALID_ARG_IF(cfg.odometry_mode == OdometryMode::Inertial && rig.imus.empty(),
+  THROW_INVALID_ARG_IF(mode == odom::OdometryMode::Inertial && rig.imus.empty(),
                        "IMU fusion is enabled, but IMU calibration is not provided");
   THROW_INVALID_ARG_IF(rig.imus.size() > 1, "Only one IMU sensor is supported");
 
-  // Inertial mode requires an IMU; Multisensor mode fuses one whenever the rig has it.
-  const bool imu_fusion_enabled = !rig.imus.empty() && (cfg.odometry_mode == OdometryMode::Inertial ||
-                                                        cfg.odometry_mode == OdometryMode::Multisensor);
-
-  odom::Settings svo_settings;
-  svo_settings.verbose = Trace::GetVerbosity() > Trace::Verbosity::None;
-
-  svo_settings.sba_settings.async = cfg.async_sba;
+  // The values that come from the rig and the mode; they have no keys.
+  settings.verbose = Trace::GetVerbosity() > Trace::Verbosity::None;
+  settings.multisensor_settings.with_imu = mode == odom::OdometryMode::Multisensor && !rig.imus.empty();
+  const bool imu_fusion_enabled = tracker->ImuFusionEnabled();
   // Inertial bundler with IMU fusion, visual otherwise; on the GPU only with use_gpu in CUDA builds.
-  svo_settings.sba_settings.mode = sba::SelectMode(imu_fusion_enabled, cfg.use_gpu);
-
+  settings.sba_settings.mode = sba::SelectMode(imu_fusion_enabled, settings.use_gpu);
   // Use only first camera border settings. Other camera border settings are ignored now.
-  svo_settings.sof_settings.multicam_mode = ToMulticamMode(cfg.multicam_mode);
-  svo_settings.sof_settings.border_top = rig.cameras[0].border_top;
-  svo_settings.sof_settings.border_bottom = rig.cameras[0].border_bottom;
-  svo_settings.sof_settings.border_left = rig.cameras[0].border_left;
-  svo_settings.sof_settings.border_right = rig.cameras[0].border_right;
-  svo_settings.sof_settings.box3_prefilter = cfg.use_denoising;
-  svo_settings.sof_settings.min_depth = cfg.min_depth;
-  svo_settings.sof_settings.max_depth = cfg.max_depth;
-  if (cfg.rectified_stereo_camera) {
+  settings.sof_settings.border_top = rig.cameras[0].border_top;
+  settings.sof_settings.border_bottom = rig.cameras[0].border_bottom;
+  settings.sof_settings.border_left = rig.cameras[0].border_left;
+  settings.sof_settings.border_right = rig.cameras[0].border_right;
+  if (settings.sof_settings.rectified_stereo_camera) {
     CheckRectifiedStereoCamera(rig);
-    svo_settings.sof_settings.lr_tracker = sof::TrackerType::LKHorizontal;
   }
-
-  auto tracker{std::make_unique<Odometry::Impl>()};
 
   SetTrackerRigAndIntrinsics(tracker->cameras_models, tracker->rig, rig.cameras);
 
@@ -696,38 +601,38 @@ Odometry::Odometry(const Rig& rig, const Config& cfg) {
   // list and stereo-depth-tracking choice; collect them up front for clarity.
   std::vector<CameraId> depth_ids;
   bool enable_depth_stereo_tracking_fig = false;
-  if (cfg.odometry_mode == OdometryMode::RGBD) {
-    const int32_t depth_camera_id = cfg.rgbd_settings.depth_camera_id;
-    THROW_INVALID_ARG_IF(
-        depth_camera_id < 0 || static_cast<size_t>(depth_camera_id) >= rig.cameras.size(),
-        "RGBDSettings::depth_camera_id (" + std::to_string(depth_camera_id) + ") is not a camera id of the rig");
+  if (mode == odom::OdometryMode::RGBD) {
+    const int32_t depth_camera_id = settings.rgbd_settings.depth_camera_id;
+    THROW_INVALID_ARG_IF(depth_camera_id < 0 || static_cast<size_t>(depth_camera_id) >= rig.cameras.size(),
+                         "odometry.rgbd_settings.depth_camera_id (" + std::to_string(depth_camera_id) +
+                             ") is not a camera id of the rig");
     depth_ids.push_back(static_cast<CameraId>(depth_camera_id));
-    enable_depth_stereo_tracking_fig = cfg.rgbd_settings.enable_depth_stereo_tracking;
-  } else if (cfg.odometry_mode == OdometryMode::Multisensor) {
-    depth_ids.reserve(cfg.multisensor_settings.depth_camera_ids.size());
-    for (int32_t id : cfg.multisensor_settings.depth_camera_ids) {
+    enable_depth_stereo_tracking_fig = settings.rgbd_settings.enable_depth_stereo_tracking;
+  } else if (mode == odom::OdometryMode::Multisensor) {
+    depth_ids.reserve(settings.multisensor_settings.depth_camera_ids.size());
+    for (int32_t id : settings.multisensor_settings.depth_camera_ids) {
       THROW_INVALID_ARG_IF(id < 0 || static_cast<size_t>(id) >= rig.cameras.size(),
-                           "MultisensorSettings::depth_camera_ids contains out-of-range camera id");
+                           "odometry.multisensor_settings.depth_camera_ids contains out-of-range camera id");
       THROW_INVALID_ARG_IF(std::find(depth_ids.begin(), depth_ids.end(), static_cast<CameraId>(id)) != depth_ids.end(),
-                           "MultisensorSettings::depth_camera_ids contains duplicate camera id");
+                           "odometry.multisensor_settings.depth_camera_ids contains duplicate camera id");
       depth_ids.push_back(static_cast<CameraId>(id));
     }
-    enable_depth_stereo_tracking_fig = cfg.multisensor_settings.enable_depth_stereo_tracking;
+    enable_depth_stereo_tracking_fig = settings.multisensor_settings.enable_depth_stereo_tracking;
   } else {
     depth_ids.push_back(static_cast<CameraId>(0));
   }
   camera::FigSettings fig_settings{
-      /*.mode=*/svo_settings.sof_settings.multicam_mode,
+      /*.mode=*/settings.sof_settings.multicam_mode,
       /*.depth_ids=*/depth_ids,
       /*.allow_stereo_track_for_depth=*/enable_depth_stereo_tracking_fig,
-      /*.manual_setup=*/svo_settings.sof_settings.multicam_setup,
+      /*.manual_setup=*/settings.sof_settings.multicam_setup,
   };
   tracker->fig = camera::FrustumIntersectionGraph(tracker->rig, fig_settings);
   if (!tracker->fig.is_valid()) {
-    if (cfg.odometry_mode == OdometryMode::Multisensor) {
+    if (mode == odom::OdometryMode::Multisensor) {
       throw std::invalid_argument{
           "Bad calibration. Multisensor mode needs at least one RGB-D camera configured in "
-          "MultisensorSettings::depth_camera_ids or one camera pair with overlapping frustums."};
+          "odometry.multisensor_settings.depth_camera_ids or one camera pair with overlapping frustums."};
     }
     throw std::invalid_argument{
         "Bad calibration. cuVSLAM needs at least one stereo pair for Multicamera or Inertial mode."};
@@ -737,79 +642,62 @@ Odometry::Odometry(const Rig& rig, const Config& cfg) {
     const auto& imu_calibration = rig.imus[0];
     CheckImuCalibration(imu_calibration);
     const Isometry3T rig_from_imu = ConvertPoseToIsometry(imu_calibration.rig_from_imu);
-    svo_settings.imu_calibration =
+    settings.imu_calibration =
         imu::ImuCalibration(rig_from_imu, imu_calibration.gyroscope_noise_density,
                             imu_calibration.gyroscope_random_walk, imu_calibration.accelerometer_noise_density,
                             imu_calibration.accelerometer_random_walk, imu_calibration.frequency);
   }
 
-  switch (cfg.odometry_mode) {
-    case OdometryMode::Multicamera: {
-      svo_settings.use_prediction = cfg.use_motion_model;
+  switch (mode) {
+    case odom::OdometryMode::Multicamera: {
       tracker->visual_odometry =
-          std::make_unique<odom::MultiVisualOdometry>(tracker->rig, tracker->fig, svo_settings, cfg.use_gpu);
+          std::make_unique<odom::MultiVisualOdometry>(tracker->rig, tracker->fig, settings, settings.use_gpu);
       break;
     }
-    case OdometryMode::Inertial: {
-      svo_settings.use_prediction = cfg.use_motion_model;
+    case odom::OdometryMode::Inertial: {
       tracker->visual_odometry = std::make_unique<odom::StereoInertialOdometry>(
-          tracker->rig, tracker->fig, svo_settings, cfg.use_gpu, cfg.debug_imu_mode,
+          tracker->rig, tracker->fig, settings, settings.use_gpu, settings.debug_imu_mode,
           /*disable_fusion_except_gravity=*/true);
       break;
     }
-    case OdometryMode::Mono: {
+    case odom::OdometryMode::Mono: {
       // Mono estimates camera 0's pose and reports its landmarks in camera 0's frame, so camera 0 has to be the
       // rig origin for the tracker to report rig poses and rig space landmark coordinates.
       const Pose& rig_from_camera = rig.cameras[0].rig_from_camera;
       THROW_INVALID_ARG_IF(
           rig_from_camera.rotation != Pose{}.rotation || rig_from_camera.translation != Pose{}.translation,
           "Mono mode tracks camera 0 as the rig, so cameras[0].rig_from_camera must be identity");
-      tracker->visual_odometry = std::make_unique<odom::MonoVisualOdometry>(tracker->rig, svo_settings, cfg.use_gpu);
+      tracker->visual_odometry = std::make_unique<odom::MonoVisualOdometry>(tracker->rig, settings, settings.use_gpu);
       break;
     }
-    case OdometryMode::RGBD: {
+    case odom::OdometryMode::RGBD: {
 #ifdef USE_CUDA
-      tracker->rgbd_settings = cfg.rgbd_settings;
       tracker->visual_odometry =
-          std::make_unique<odom::RGBDOdometry>(tracker->rig, tracker->fig, svo_settings, cfg.use_gpu);
+          std::make_unique<odom::RGBDOdometry>(tracker->rig, tracker->fig, settings, settings.use_gpu);
       break;
 #else
-      throw std::invalid_argument{"OdometryMode::RGBD requires a build with CUDA support (USE_CUDA=ON)"};
+      throw std::invalid_argument{"odometry.odometry_mode rgbd requires a build with CUDA support (USE_CUDA=ON)"};
 #endif
     }
-    case OdometryMode::Multisensor: {
+    case odom::OdometryMode::Multisensor: {
 #ifdef USE_CUNLS
-      tracker->multisensor_settings = cfg.multisensor_settings;
-      svo_settings.multisensor_settings.with_imu = imu_fusion_enabled;
-      svo_settings.multisensor_settings.depth_camera_ids = cfg.multisensor_settings.depth_camera_ids;
-      svo_settings.multisensor_settings.depth_scale_factor = cfg.multisensor_settings.depth_scale_factor;
-      svo_settings.multisensor_settings.enable_depth_stereo_tracking =
-          cfg.multisensor_settings.enable_depth_stereo_tracking;
-      svo_settings.use_prediction = cfg.use_motion_model;
       tracker->visual_odometry =
-          std::make_unique<odom::MultisensorOdometry>(tracker->rig, tracker->fig, svo_settings, cfg.use_gpu);
+          std::make_unique<odom::MultisensorOdometry>(tracker->rig, tracker->fig, settings, settings.use_gpu);
       break;
 #else
-      throw std::invalid_argument{"OdometryMode::Multisensor requires a build with cuNLS support (USE_CUNLS=ON)"};
+      throw std::invalid_argument{
+          "odometry.odometry_mode multisensor requires a build with cuNLS support (USE_CUNLS=ON)"};
 #endif
     }
     default:
-      throw std::invalid_argument{"Unsupported odometry mode " +
-                                  std::to_string(ToUnderlying<Odometry::OdometryMode>(cfg.odometry_mode))};
+      throw std::invalid_argument{"Unsupported odometry mode " + std::to_string(ToUnderlying(mode))};
   }
-  tracker->visual_odometry->enable_stat(cfg.enable_observations_export || cfg.enable_landmarks_export ||
-                                        cfg.enable_final_landmarks_export);
-  tracker->enable_final_landmarks_export = cfg.enable_final_landmarks_export;
+  tracker->visual_odometry->enable_stat(settings.enable_observations_export || settings.enable_landmarks_export ||
+                                        settings.enable_final_landmarks_export);
 
-  tracker->svo_settings = svo_settings;
-  tracker->use_gpu = cfg.use_gpu;
-  tracker->imu_fusion_enabled = imu_fusion_enabled;
-  tracker->debug_dump_directory = cfg.debug_dump_directory;
-  tracker->max_frame_delta_ns = static_cast<int64_t>(cfg.max_frame_delta_s * 1e9);
-  tracker->odometry_mode = cfg.odometry_mode;
   RERUN(pipelines::logCameraPinhole, *tracker->rig.intrinsics[0], pipelines::kCamera0ImageEntity);
 #ifdef USE_RERUN
-  if (Camera0ProvidesDepth(cfg.odometry_mode, cfg.rgbd_settings, cfg.multisensor_settings)) {
+  if (Camera0ProvidesDepth(settings)) {
     pipelines::logCameraPinhole(*tracker->rig.intrinsics[0], pipelines::kCamera0DepthEntity);
   }
 #endif
@@ -819,34 +707,34 @@ Odometry::Odometry(const Rig& rig, const Config& cfg) {
   // the previous frame plus async pipelining slots alive while the current frame is being tracked.
   const size_t cache_size = 4;
   size_t num_depth_cams = 0;
-  if (cfg.odometry_mode == OdometryMode::RGBD) {
+  if (mode == odom::OdometryMode::RGBD) {
     num_depth_cams = 1;
-  } else if (cfg.odometry_mode == OdometryMode::Multisensor) {
-    num_depth_cams = cfg.multisensor_settings.depth_camera_ids.size();
+  } else if (mode == odom::OdometryMode::Multisensor) {
+    num_depth_cams = settings.multisensor_settings.depth_camera_ids.size();
   }
   const size_t num_no_depth_cams = rig.cameras.size() - num_depth_cams;
   tracker->image_manager = std::make_unique<sof::ImageManager>();
   ImageShape shape{rig.cameras[0].size[0], rig.cameras[0].size[1]};
-  tracker->image_manager->init(shape, num_no_depth_cams * cache_size, cfg.use_gpu, num_depth_cams * cache_size);
+  tracker->image_manager->init(shape, num_no_depth_cams * cache_size, settings.use_gpu, num_depth_cams * cache_size);
 
   impl = std::move(tracker);
 
-  DumpConfiguration(impl->debug_dump_directory, rig, cfg);
+  DumpConfiguration(impl->settings.debug_dump_directory, rig, impl->settings, GetParams());
 }
 
 void Odometry::RegisterImuMeasurement(uint32_t sensor_index, const ImuMeasurement& imu) {
-  THROW_INVALID_ARG_IF(!impl->imu_fusion_enabled, "IMU fusion is not enabled");
+  THROW_INVALID_ARG_IF(!impl->ImuFusionEnabled(), "IMU fusion is not enabled");
   THROW_INVALID_ARG_IF(sensor_index != 0, "Only one IMU sensor is supported");
   THROW_INVALID_ARG_IF(imu.timestamp_ns < impl->last_timestamp_ns, "Timestamps are non-monotonic");
   impl->last_timestamp_ns = imu.timestamp_ns;
 
-  DumpRegisterImuMeasurementCall(impl->debug_dump_directory, imu);
+  DumpRegisterImuMeasurementCall(impl->settings.debug_dump_directory, imu);
 
   Vector3T acc(imu.linear_accelerations[0], imu.linear_accelerations[1], imu.linear_accelerations[2]);
   Vector3T gyro(imu.angular_velocities[0], imu.angular_velocities[1], imu.angular_velocities[2]);
 
   const imu::ImuMeasurement m = {imu.timestamp_ns, acc, gyro};
-  if (impl->odometry_mode == OdometryMode::Inertial) {
+  if (impl->settings.odometry_mode == odom::OdometryMode::Inertial) {
     static_cast<odom::StereoInertialOdometry*>(impl->visual_odometry.get())->add_imu_measurement(m);
   } else {
 #ifdef USE_CUNLS
@@ -857,23 +745,18 @@ void Odometry::RegisterImuMeasurement(uint32_t sensor_index, const ImuMeasuremen
   }
 }
 
-PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, const ImageSet& depths,
-                             const cuvslam::internal::Internals* internals) {
-  odom::TrackPerFrameSettings per_frame_setting =
-      BuildTrackFrameSettings(internals ? *internals : cuvslam::internal::Internals{});
-  per_frame_setting.sba = impl->svo_settings.sba_settings;
-  per_frame_setting.sm = impl->svo_settings.sm_settings;
-
-  CheckImages(images, impl->use_gpu, impl->frame_sync_threshold_ns, impl->cameras_models);
-  CheckMasks(masks, impl->use_gpu, impl->cameras_models);
-  if (impl->odometry_mode == OdometryMode::RGBD) {
-    CheckDepths(depths, impl->use_gpu, impl->cameras_models);
-  } else if (impl->odometry_mode == OdometryMode::Multisensor) {
-    CheckMultisensorDepths(depths, impl->use_gpu, impl->multisensor_settings.depth_camera_ids, impl->cameras_models);
+PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, const ImageSet& depths) {
+  CheckImages(images, impl->settings.use_gpu, impl->frame_sync_threshold_ns, impl->cameras_models);
+  CheckMasks(masks, impl->settings.use_gpu, impl->cameras_models);
+  if (impl->settings.odometry_mode == odom::OdometryMode::RGBD) {
+    CheckDepths(depths, impl->settings.use_gpu, impl->cameras_models);
+  } else if (impl->settings.odometry_mode == odom::OdometryMode::Multisensor) {
+    CheckMultisensorDepths(depths, impl->settings.use_gpu, impl->settings.multisensor_settings.depth_camera_ids,
+                           impl->cameras_models);
   } else {
     THROW_INVALID_ARG_IF(!depths.empty(), "Depth images are only accepted for RGBD or Multisensor odometry");
   }
-  DumpTrackCall(impl->debug_dump_directory, impl->frame_id, images, masks, depths);
+  DumpTrackCall(impl->settings.debug_dump_directory, impl->frame_id, images, masks, depths);
 
   Sources& image_sources = impl->image_sources;
   Sources& masks_sources = impl->masks_sources;
@@ -902,10 +785,11 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
     THROW_INVALID_ARG_IF(current_time_ns <= impl->last_frame_timestamp_ns,
                          "Frame timestamps must be strictly increasing");
     auto current_frame_delta_ns = current_time_ns - impl->last_frame_timestamp_ns;
-    TraceWarningIf(current_frame_delta_ns > impl->max_frame_delta_ns,
+    const auto max_frame_delta_ns = static_cast<int64_t>(impl->settings.max_frame_delta_s * 1e9);
+    TraceWarningIf(current_frame_delta_ns > max_frame_delta_ns,
                    "Delta between frames at frame %zu is %.0f ms that is longer than desired %.0f ms. Check camera fps "
                    "and sync settings.",
-                   frame_id, current_frame_delta_ns / 1e6, impl->max_frame_delta_ns / 1e6);
+                   frame_id, current_frame_delta_ns / 1e6, max_frame_delta_ns / 1e6);
   }
   impl->last_timestamp_ns = current_time_ns;
   impl->last_frame_timestamp_ns = current_time_ns;
@@ -913,9 +797,10 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
   RERUN(visualizer::RerunVisualizer::getInstance().setupTimeline, frame_id, current_time_ns);
   RERUN(LogCamera0Image, images);
 #ifdef USE_RERUN
-  if (Camera0ProvidesDepth(impl->odometry_mode, impl->rgbd_settings, impl->multisensor_settings)) {
-    LogCamera0Depth(depths, impl->odometry_mode == OdometryMode::RGBD ? impl->rgbd_settings.depth_scale_factor
-                                                                      : impl->multisensor_settings.depth_scale_factor);
+  if (Camera0ProvidesDepth(impl->settings)) {
+    LogCamera0Depth(depths, impl->settings.odometry_mode == odom::OdometryMode::RGBD
+                                ? impl->settings.rgbd_settings.depth_scale_factor
+                                : impl->settings.multisensor_settings.depth_scale_factor);
   }
 #endif
 
@@ -939,19 +824,19 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
     }
 
     // RGBD: exactly one depth image (validated in CheckDepths) → match it to its camera id.
-    if (impl->odometry_mode == OdometryMode::RGBD && depths[0].camera_index == cam_id) {
+    if (impl->settings.odometry_mode == odom::OdometryMode::RGBD && depths[0].camera_index == cam_id) {
       auto& depth_source = depth_sources[cam_id];
       FillImageSourceAndShape(depths[0], depth_source, meta.shape);
-      meta.pixel_scale_factor = impl->rgbd_settings.depth_scale_factor;
+      meta.pixel_scale_factor = impl->settings.rgbd_settings.depth_scale_factor;
       is_rgbd = true;
     }
     // Multisensor: any of the supplied depth images can match this camera id (multi-RGBD rigs).
-    if (impl->odometry_mode == OdometryMode::Multisensor) {
+    if (impl->settings.odometry_mode == odom::OdometryMode::Multisensor) {
       for (const auto& depth : depths) {
         if (depth.camera_index == cam_id) {
           auto& depth_source = depth_sources[cam_id];
           FillImageSourceAndShape(depth, depth_source, meta.shape);
-          meta.pixel_scale_factor = impl->multisensor_settings.depth_scale_factor;
+          meta.pixel_scale_factor = impl->settings.multisensor_settings.depth_scale_factor;
           is_rgbd = true;
           break;
         }
@@ -967,7 +852,7 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
 
   Matrix6T static_info_exp = Matrix6T::Identity();
   bool result = impl->visual_odometry->track(image_sources, depth_sources, cuvslam_images_ptrs, impl->prev_image_ptrs,
-                                             masks_sources, impl->last_delta, static_info_exp, per_frame_setting);
+                                             masks_sources, impl->last_delta, static_info_exp);
 
   for (CameraId cam_id = 0; cam_id < cuvslam_images_ptrs.size(); ++cam_id) {
     if (cuvslam_images_ptrs[cam_id] != nullptr) {
@@ -980,7 +865,7 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
   } else {
 #ifdef USE_RERUN
     // No new camera pose is logged, so this frame's depth would be drawn at the previous pose.
-    if (Camera0ProvidesDepth(impl->odometry_mode, impl->rgbd_settings, impl->multisensor_settings)) {
+    if (Camera0ProvidesDepth(impl->settings)) {
       visualizer::RerunVisualizer::getInstance().getRecordingStream().log(pipelines::kCamera0DepthEntity,
                                                                           rerun::DepthImage::clear_fields());
     }
@@ -1003,7 +888,7 @@ PoseEstimate Odometry::Track(const ImageSet& images, const ImageSet& masks, cons
   mat<6>(pose_with_covariance.covariance_xyz_rpy) = static_pose_covariance_xyz_rpy;
   pose_estimate.world_from_rig = pose_with_covariance;
 
-  if (impl->enable_final_landmarks_export) {
+  if (impl->settings.enable_final_landmarks_export) {
     const auto& stat = impl->visual_odometry->get_last_stat();
     assert(stat != nullptr);  // Final landmarks need to be saved, but VO stats are not enabled; this should not happen
 
@@ -1031,10 +916,10 @@ std::vector<Landmark> Odometry::GetLastLandmarks() const {
 }
 
 std::optional<Odometry::Gravity> Odometry::GetLastGravity() const {
-  THROW_INVALID_ARG_IF(!impl->imu_fusion_enabled, "IMU fusion is disabled");
+  THROW_INVALID_ARG_IF(!impl->ImuFusionEnabled(), "IMU fusion is disabled");
 
   std::optional<Vector3T> gravity_estimate;
-  if (impl->odometry_mode == OdometryMode::Inertial) {
+  if (impl->settings.odometry_mode == odom::OdometryMode::Inertial) {
     gravity_estimate = static_cast<odom::StereoInertialOdometry*>(impl->visual_odometry.get())->get_gravity();
   } else {
 #ifdef USE_CUNLS
@@ -1050,9 +935,9 @@ std::optional<Odometry::Gravity> Odometry::GetLastGravity() const {
 }
 
 std::optional<Odometry::ImuState> Odometry::GetImuState() const {
-  THROW_INVALID_ARG_IF(!impl->imu_fusion_enabled, "IMU fusion is disabled");
+  THROW_INVALID_ARG_IF(!impl->ImuFusionEnabled(), "IMU fusion is disabled");
 
-  if (impl->odometry_mode == OdometryMode::Inertial) {
+  if (impl->settings.odometry_mode == odom::OdometryMode::Inertial) {
     const auto s = static_cast<odom::StereoInertialOdometry*>(impl->visual_odometry.get())->GetImuState();
     if (!s.has_value()) return std::nullopt;
     return ImuState{
@@ -1082,7 +967,7 @@ void Odometry::GetState(Odometry::State& state) const {
   state.delta = ConvertIsometryToPose(impl->last_delta);
   state.keyframe = stat->keyframe;
   state.warming_up = stat->heating;
-  state.gravity = impl->imu_fusion_enabled ? GetLastGravity() : std::nullopt;
+  state.gravity = impl->ImuFusionEnabled() ? GetLastGravity() : std::nullopt;
   impl->GetLastObservations(std::numeric_limits<uint32_t>::max(), state.observations);
   impl->GetLastLandmarks(state.landmarks);
   state.context = impl->image_contexts;
@@ -1097,72 +982,12 @@ std::unordered_map<uint64_t, Vector3f> Odometry::GetFinalLandmarks() const {
 
 const std::vector<uint8_t>& Odometry::GetPrimaryCameras() const { return impl->fig.primary_cameras(); }
 
-void Odometry::ApplyPersistentInternalParameters(const std::vector<cuvslam::internal::InternalParameter>& parameters) {
-  static std::once_flag warned;
-  std::call_once(warned, [] {
-    TraceWarning(
-        "ApplyPersistentInternalParameters: modifying internal parameters (InternalParameter) may cause instability or "
-        "degraded tracking performance. "
-        "SBA settings are applied on the next keyframe trigger; only the latest value takes effect — "
-        "any intermediate values set while SBA is running are overwritten.\n");
-  });
+void Odometry::SetParams(const std::vector<ParamValue>& params) {
+  SetOrThrow(odom::kSettingsFields, &impl->settings, params, params::Stage::kRunning);
+}
 
-  const bool has_sm = (impl->odometry_mode == OdometryMode::Inertial);
-
-  sba::Settings& sba = impl->svo_settings.sba_settings;
-  pipelines::StateMachineSettings& sm = impl->svo_settings.sm_settings;
-
-  for (const cuvslam::internal::InternalParameter& parameter : parameters) {
-    const std::string_view key = parameter.key;
-    const std::string_view value = parameter.value;
-    // SBA settings (all modes)
-    try {
-      if (key == "sba.num_sba_frames") {
-        sba.num_sba_frames = common::ParseInt32(value);
-      } else if (key == "sba.num_inertial_sba_frames") {
-        sba.num_inertial_sba_frames = common::ParseInt32(value);
-      } else if (key == "sba.num_fixed_sba_frames") {
-        sba.num_fixed_sba_frames = common::ParseInt32(value);
-      } else if (key == "sba.num_sba_iterations") {
-        sba.num_sba_iterations = common::ParseInt32(value);
-      } else if (key == "sba.robustifier_scale") {
-        sba.robustifier_scale = common::ParseFloat(value);
-      } else if (key == "sba.use_sba_winsorizer") {
-        sba.use_sba_winsorizer = common::ParseBool(value);
-        // StateMachine settings (Inertial mode only)
-      } else if (key.substr(0, 3) == "sm.") {
-        if (!has_sm) {
-          TraceWarning("ApplyPersistentInternalParameters: key \"%.*s\" requires Inertial mode (ignored)\n",
-                       static_cast<int>(key.size()), key.data());
-          continue;
-        }
-        if (key == "sm.gravity_update_period_ns") {
-          sm.gravity_update_period_ns = common::ParseInt64(value);
-        } else if (key == "sm.max_integration_time_ns") {
-          sm.max_integration_time_ns = common::ParseInt64(value);
-        } else if (key == "sm.min_num_kf_for_gravity") {
-          const int32_t tmp = common::ParseInt32(value);
-          if (tmp < 0) {
-            throw std::runtime_error("expected non-negative int32, got: " + std::string(value));
-          }
-          sm.min_num_kf_for_gravity = static_cast<size_t>(tmp);
-        } else if (key == "sm.min_time_period_ns") {
-          sm.min_time_period_ns = common::ParseInt64(value);
-        } else if (key == "sm.max_time_period_ns") {
-          sm.max_time_period_ns = common::ParseInt64(value);
-        } else {
-          TraceWarning("ApplyPersistentInternalParameters: unknown key \"%.*s\" (ignored)\n",
-                       static_cast<int>(key.size()), key.data());
-        }
-      } else {
-        TraceWarning("ApplyPersistentInternalParameters: unknown key \"%.*s\" (ignored)\n",
-                     static_cast<int>(key.size()), key.data());
-      }
-    } catch (const std::exception& e) {
-      TraceWarning("ApplyPersistentInternalParameters: failed parsing key \"%.*s\": %s (ignored)\n",
-                   static_cast<int>(key.size()), key.data(), e.what());
-    }
-  }
+std::vector<ParamValue> Odometry::GetParams() const {
+  return ToParamValues(params::Get(ParamIndex(), odom::kSettingsFields, &impl->settings, /*non_default_only=*/false));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1174,24 +999,32 @@ public:
   camera::Rig rig_;
   std::vector<std::unique_ptr<camera::ICameraModel>> cameras_models_;
   std::vector<uint8_t> primary_cameras_;
-  bool use_gpu_ = true;
-  bool gt_align_mode_ = false;
+  // Keeps every slam.* value, in one place: Settings().
   std::unique_ptr<slam::AsyncSlam> async_slam_;
   std::atomic<uint64_t> frame_id_ = 0;
 
   // views
-  bool enable_reading_internals_ = false;
   static constexpr auto kMaxDataLayer = ToUnderlying(DataLayer::Max);
   std::shared_ptr<slam::ViewManager<slam::ViewLandmarks>> landmarks_views_[kMaxDataLayer];
   std::shared_ptr<Landmarks> landmarks_[kMaxDataLayer];
   std::shared_ptr<slam::ViewManager<slam::ViewPoseGraph>> pose_graph_view_;
   std::shared_ptr<PoseGraph> pose_graph_;  // return type is different, so cannot just return a pointer to a view
 
-  Impl(const Rig& rig, const std::vector<uint8_t>& primary_cameras, const Config& config)
+  slam::AsyncSlamOptions& Settings() { return async_slam_->Options(); }
+  const slam::AsyncSlamOptions& Settings() const { return async_slam_->Options(); }
+
+  Impl(const Rig& rig, const std::vector<uint8_t>& primary_cameras, const std::vector<ParamValue>& params)
       : primary_cameras_(primary_cameras) {
-    THROW_INVALID_ARG_IF(config.use_gpu && !IsCudaBuild(), "use_gpu requires a build with CUDA support (USE_CUDA=ON)");
+    // Every value starts at its default and params change it; keys of other components are skipped. AsyncSlam keeps
+    // the result.
+    slam::AsyncSlamOptions settings;
+    SetOrThrow(slam::kAsyncSlamOptionsFields, &settings, params, params::Stage::kCreate);
+    settings.pose_for_frame_required = true;  // required for localization
+
+    THROW_INVALID_ARG_IF(settings.use_gpu && !IsCudaBuild(),
+                         "slam.use_gpu requires a build with CUDA support (USE_CUDA=ON)");
     std::string message;
-    TracePrintIf(config.use_gpu && !CheckCudaCompatibility(message), "[WARNING] %s\n", message.c_str());
+    TracePrintIf(settings.use_gpu && !CheckCudaCompatibility(message), "[WARNING] %s\n", message.c_str());
 
     // Slam can be constructed on its own, so it cannot rely on Odometry having vetted the rig
     CheckCameras(rig);
@@ -1199,58 +1032,32 @@ public:
 
     SetTrackerRigAndIntrinsics(cameras_models_, rig_, rig.cameras);
 
-    slam::AsyncSlamOptions options;
-    options.map_path = config.map_path;
-    options.use_gpu = config.use_gpu;
-    options.reproduce_mode = config.sync_mode;
-    options.pose_for_frame_required = true;  // required for localization
-    options.spatial_index_options.cell_size = config.map_cell_size;
-    options.max_landmarks_distance = config.max_landmarks_distance;
-    options.planar_constraints = config.planar_constraints;
-    options.throttling_time_ms = config.throttling_time_ms;
-    options.retention_time_ms = config.retention_time_ms;
-    options.delay_warning_queue_size = config.delay_warning_queue_size;
-    THROW_INVALID_ARG_IF(config.use_vpr && !config.use_gpu,
-                         "use_vpr runs AnyLoc as a TensorRT engine on the GPU, so it needs use_gpu.");
-    const VprSettings& vpr_settings = config.vpr_settings;
-    options.vpr_options.enabled = config.use_vpr;
-    options.vpr_options.model_path = vpr_settings.model_path;
-    THROW_INVALID_ARG_IF(!(vpr_settings.score_threshold >= 0.f && vpr_settings.score_threshold <= 1.f),
-                         "vpr_settings.score_threshold must be in [0, 1].");
-    options.vpr_options.score_threshold = vpr_settings.score_threshold;
-    const VprSettings defaults;
-    const bool fit_changed = vpr_settings.vocabulary_min_keyframes != defaults.vocabulary_min_keyframes ||
-                             vpr_settings.vocabulary_max_keyframes != defaults.vocabulary_max_keyframes;
-    THROW_INVALID_ARG_IF(!config.use_vpr && (!vpr_settings.vocabulary_path.empty() || fit_changed),
-                         "vpr_settings.vocabulary_path, vocabulary_min_keyframes and vocabulary_max_keyframes "
-                         "configure place recognition, so they need use_vpr.");
-    THROW_INVALID_ARG_IF(!vpr_settings.vocabulary_path.empty() && fit_changed,
-                         "vpr_settings.vocabulary_path replaces the per-session vocabulary fit of "
-                         "vocabulary_min_keyframes and vocabulary_max_keyframes; leave them at their defaults.");
-    CheckVocabularyFit(vpr_settings);
-    options.vpr_options.vocabulary_path = vpr_settings.vocabulary_path;
-    options.vpr_options.min_training_keyframes = vpr_settings.vocabulary_min_keyframes;
-    options.vpr_options.max_training_keyframes = vpr_settings.vocabulary_max_keyframes;
-    if (config.loop_closure_mode == LoopClosureMode::VPR) {
-      THROW_INVALID_ARG_IF(!config.use_vpr, "loop_closure_mode is VPR but use_vpr is false.");
-      options.loop_closure_solver_type = slam::LoopClosureSolverType::kVpr;
+    const slam::vpr::VprOptions& vpr = settings.vpr_options;
+    THROW_INVALID_ARG_IF(vpr.enabled && !settings.use_gpu,
+                         "slam.vpr_options.enabled runs AnyLoc as a TensorRT engine on the GPU, so it needs "
+                         "slam.use_gpu.");
+    const slam::vpr::VprOptions defaults;
+    const bool fit_changed = vpr.min_training_keyframes != defaults.min_training_keyframes ||
+                             vpr.max_training_keyframes != defaults.max_training_keyframes;
+    THROW_INVALID_ARG_IF(!vpr.enabled && (!vpr.vocabulary_path.empty() || fit_changed),
+                         "slam.vpr_options.vocabulary_path, min_training_keyframes and max_training_keyframes "
+                         "configure place recognition, so they need slam.vpr_options.enabled.");
+    THROW_INVALID_ARG_IF(!vpr.vocabulary_path.empty() && fit_changed,
+                         "slam.vpr_options.vocabulary_path replaces the per-session vocabulary fit of "
+                         "min_training_keyframes and max_training_keyframes; leave them at their defaults.");
+    CheckVocabularyFit(vpr);
+    THROW_INVALID_ARG_IF(settings.loop_closure_solver_type == slam::LoopClosureSolverType::kVpr && !vpr.enabled,
+                         "slam.loop_closure_solver_type is vpr but slam.vpr_options.enabled is false.");
+    if (settings.gt_align_mode) {
+      THROW_INVALID_ARG_IF(!settings.reproduce_mode, "slam.reproduce_mode should be enabled for slam.gt_align_mode.");
+      THROW_INVALID_ARG_IF(settings.planar_constraints,
+                           "slam.planar_constraints should be disabled for slam.gt_align_mode.");
+      THROW_INVALID_ARG_IF(settings.loop_closure_solver_type != slam::LoopClosureSolverType::kTwoStepsEasy,
+                           "slam.loop_closure_solver_type should be two_steps_easy for slam.gt_align_mode.");
     }
-    use_gpu_ = config.use_gpu;
-    gt_align_mode_ = config.gt_align_mode;
-    if (config.gt_align_mode) {
-      THROW_INVALID_ARG_IF(!config.sync_mode, "sync_mode should be enabled for gt_align_mode.");
-      THROW_INVALID_ARG_IF(config.planar_constraints, "planar_constraints should be disabled for gt_align_mode.");
-      THROW_INVALID_ARG_IF(config.loop_closure_mode != LoopClosureMode::LSI,
-                           "loop_closure_mode should be LSI for gt_align_mode.");
-      options.loop_closure_solver_type = slam::LoopClosureSolverType::kDummy;
-      options.pgo_options.type = slam::PoseGraphOptimizerType::Dummy;
-    } else {
-      options.max_pose_graph_nodes = config.max_map_size;
-    }
-    async_slam_ = std::make_unique<slam::AsyncSlam>(rig_, primary_cameras_, options);
+    async_slam_ = std::make_unique<slam::AsyncSlam>(rig_, primary_cameras_, settings);
 
-    enable_reading_internals_ = config.enable_reading_internals;
-    if (enable_reading_internals_) {
+    if (Settings().enable_reading_internals) {
       pose_graph_view_ = std::make_shared<slam::ViewManager<slam::ViewPoseGraph>>();
       pose_graph_ = std::make_shared<PoseGraph>();
 
@@ -1282,8 +1089,8 @@ public:
   }
 };
 
-Slam::Slam(const Rig& rig, const std::vector<uint8_t>& primary_cameras, const Config& config)
-    : impl(std::make_unique<Impl>(rig, primary_cameras, config)) {}
+Slam::Slam(const Rig& rig, const std::vector<uint8_t>& primary_cameras, const std::vector<ParamValue>& params)
+    : impl(std::make_unique<Impl>(rig, primary_cameras, params)) {}
 
 Slam::Slam(Slam&& other) noexcept = default;
 
@@ -1299,7 +1106,7 @@ Slam::~Slam() {
 void Slam::Track(const Odometry::State& state, const Pose* gt_pose) {
   // Convert from public API types to internal types
   Isometry3T internal_delta = ConvertPoseToIsometry(state.delta);
-  if (impl->gt_align_mode_) {
+  if (impl->Settings().gt_align_mode) {
     THROW_INVALID_ARG_IF(gt_pose == nullptr, "gt_pose should be provided if gt_align_mode is enabled.");
     const Isometry3T prev_pose = impl->async_slam_->GetSlamPose();
     internal_delta = prev_pose.inverse() * ConvertPoseToIsometry(*gt_pose);
@@ -1358,6 +1165,15 @@ void Slam::Track(const Odometry::State& state, const Pose* gt_pose) {
   }
 }
 
+void Slam::SetParams(const std::vector<ParamValue>& params) {
+  SetOrThrow(slam::kAsyncSlamOptionsFields, &impl->Settings(), params, params::Stage::kRunning);
+}
+
+std::vector<ParamValue> Slam::GetParams() const {
+  return ToParamValues(
+      params::Get(ParamIndex(), slam::kAsyncSlamOptionsFields, &impl->Settings(), /*non_default_only=*/false));
+}
+
 Pose Slam::GetPose() const { return ConvertIsometryToPose(impl->async_slam_->GetSlamPose()); }
 
 void Slam::GetAllSlamPoses(std::vector<PoseStamped>& poses, uint32_t max_poses_count) const {
@@ -1400,7 +1216,7 @@ void Slam::LocalizeInMap(std::string_view folder_name, int64_t timestamp_ns, con
                          const ImageSet& images, const LocalizationSettings& settings, LocalizeStartCB start_cb,
                          LocalizeFinishCB finish_cb, bool attach) {
   slam::LocalizerOptions localizer_options;
-  localizer_options.use_gpu = impl->use_gpu_;
+  localizer_options.use_gpu = impl->Settings().use_gpu;
 
   localizer_options.horizontal_search_radius = settings.horizontal_search_radius;
   localizer_options.vertical_search_radius = settings.vertical_search_radius;
@@ -1410,12 +1226,12 @@ void Slam::LocalizeInMap(std::string_view folder_name, int64_t timestamp_ns, con
 
   THROW_INVALID_ARG_IF(images.empty(), "No images provided");
   for (size_t i = 0; i < images.size(); ++i) {
-    CheckImageMemory(images[i], impl->use_gpu_, "image " + std::to_string(i));
+    CheckImageMemory(images[i], impl->Settings().use_gpu, "image " + std::to_string(i));
   }
 
   THROW_INVALID_ARG_IF(guess_pose == nullptr && !impl->async_slam_->IsVprEnabled(),
                        "LocalizeInMap without a guess pose searches the map by appearance, which needs "
-                       "Slam::Config::use_vpr and a map saved with it.");
+                       "slam.vpr_options.enabled and a map saved with it.");
   THROW_INVALID_ARG_IF(guess_pose == nullptr && settings.vpr_candidates == 0,
                        "LocalizeInMap without a guess pose needs settings.vpr_candidates > 0.");
 
@@ -1433,7 +1249,7 @@ void Slam::LocalizeInMap(std::string_view folder_name, int64_t timestamp_ns, con
   constexpr size_t cache_size = 4;
   const auto image_manager = std::make_unique<sof::ImageManager>();
   const auto& primary_cameras = impl->primary_cameras_;
-  const bool use_gpu = impl->use_gpu_;
+  const bool use_gpu = impl->Settings().use_gpu;
   image_manager->init(shape, primary_cameras.size() * cache_size, use_gpu, 0);
 
 #ifdef USE_CUDA
@@ -1491,7 +1307,7 @@ void Slam::RecognizePlaceByFrame(const ImageSet& images, RecognizePlaceFinishCB 
     return;
   }
   if (!impl->async_slam_->IsVprEnabled()) {
-    finish_cb(Result<PlaceRecognition>::Error("Place recognition is off: Slam::Config::use_vpr is false."));
+    finish_cb(Result<PlaceRecognition>::Error("Place recognition is off: slam.vpr_options.enabled is false."));
     return;
   }
 
@@ -1500,7 +1316,7 @@ void Slam::RecognizePlaceByFrame(const ImageSet& images, RecognizePlaceFinishCB 
     finish_cb(Result<PlaceRecognition>::Error("No image from a primary camera was provided."));
     return;
   }
-  slam::vpr::VprImage vpr_image = MakeVprImage(*image, impl->use_gpu_);
+  slam::vpr::VprImage vpr_image = MakeVprImage(*image, impl->Settings().use_gpu);
   if (vpr_image.Empty()) {
     finish_cb(Result<PlaceRecognition>::Error("The provided image could not be read."));
     return;
@@ -1544,8 +1360,8 @@ void Slam::GetLoopClosurePoses(std::vector<PoseStamped>& poses) const {
 }
 
 void Slam::EnableReadingData(DataLayer layer, uint32_t max_items_count) {
-  if (!impl->enable_reading_internals_) {
-    throw std::runtime_error("Reading data is not available, set enable_reading_internals flag in Slam::Config");
+  if (!impl->Settings().enable_reading_internals) {
+    throw std::runtime_error("Reading data is not available: set slam.enable_reading_internals");
   }
   switch (layer) {
     case DataLayer::Map:
@@ -1564,8 +1380,8 @@ void Slam::EnableReadingData(DataLayer layer, uint32_t max_items_count) {
 }
 
 void Slam::DisableReadingData(DataLayer layer) {
-  if (!impl->enable_reading_internals_) {
-    throw std::runtime_error("Reading data is not available, set enable_reading_internals flag in Slam::Config");
+  if (!impl->Settings().enable_reading_internals) {
+    throw std::runtime_error("Reading data is not available: set slam.enable_reading_internals");
   }
   switch (layer) {
     case DataLayer::Map:
@@ -1584,8 +1400,8 @@ void Slam::DisableReadingData(DataLayer layer) {
 }
 
 std::shared_ptr<const Slam::Landmarks> Slam::ReadLandmarks(DataLayer layer) {
-  if (!impl->enable_reading_internals_) {
-    throw std::runtime_error("Reading data is not available, set enable_reading_internals flag in Slam::Config");
+  if (!impl->Settings().enable_reading_internals) {
+    throw std::runtime_error("Reading data is not available: set slam.enable_reading_internals");
   }
   const auto layer_index = ToUnderlying(layer);
   if (layer_index >= Slam::Impl::kMaxDataLayer) {
@@ -1607,8 +1423,8 @@ std::shared_ptr<const Slam::Landmarks> Slam::ReadLandmarks(DataLayer layer) {
 }
 
 std::shared_ptr<const Slam::PoseGraph> Slam::ReadPoseGraph() {
-  if (!impl->enable_reading_internals_) {
-    throw std::runtime_error("Reading data is not available, set enable_reading_internals flag in Slam::Config");
+  if (!impl->Settings().enable_reading_internals) {
+    throw std::runtime_error("Reading data is not available: set slam.enable_reading_internals");
   }
   assert(impl->pose_graph_view_);
   auto latest = impl->pose_graph_view_->acquire_latest();

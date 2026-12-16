@@ -133,13 +133,13 @@ def evaluate(map_name, limit, query_file):
     manifest = json.loads(query_file.read_text())
     frames, _ = frame_metadata(Path(manifest["dataset"]))
     rig = get_rig(str(Path(manifest["dataset"]) / "mav0"))
-    cfg = cuvslam.Slam.Config(sync_mode=True)
+    params = {"slam.reproduce_mode": True}
     settings = cuvslam.Slam.LocalizationSettings(**manifest["settings"])
     results = []
     for query in manifest["queries"][: limit or None]:
         images = [load_frame(p) for p in frames[query["frame"]]["images_paths"]]
         # New instance for every query prevents query-to-query information leakage.
-        slam = cuvslam.Slam(rig, [0], cfg)
+        slam = cuvslam.Slam(rig, [0], params)
         start = time.monotonic()
         request = slam.localize_in_map(
             str(HERE / map_name),

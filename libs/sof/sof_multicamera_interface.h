@@ -40,8 +40,7 @@ class IMultiSOF {
 public:
   virtual bool trackNextFrame(const Sources& curr_sources, Images& curr_images, const Images& prev_images,
                               const Sources& masks_sources, const Isometry3T& predicted_world_from_rig,
-                              MulticamObservations& observations, FrameState& state,
-                              const odom::TrackPerFrameSettings& per_frame) = 0;
+                              MulticamObservations& observations, FrameState& state) = 0;
 
   virtual void reset() = 0;
 

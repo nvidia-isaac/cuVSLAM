@@ -5,61 +5,51 @@ Follow these when making code changes or designing new features.
 
 ---
 
-## 1. Per-frame internal overrides are stateless — no setters
+## 1. Parameters live in one registry per object; hot code reads them without lookups
 
-**Rule:** A low-level parameter that must vary for a single frame is passed explicitly to
-`Odometry::Track()` through `cuvslam::internal::Internals`. Do not mutate a long-lived
-object through a setter to change one frame.
+**Rule:** A tunable value is a member of a settings struct, and a constexpr table under the
+struct gives it a key, range, tier and doc (`libs/params`). Each `Odometry` and `Slam` owns
+its live settings and a registry over them. Values come from `params` at construction and,
+for dynamic values, from `SetParams()` while the object runs. Do not add setters, per-frame
+override structs or string lookups on the hot path.
 
-`Internals` is an unstable expert/development interface declared in
-`libs/cuvslam/cuvslam2_internal.h`. It is not part of the stable user-facing API. Normal
-applications should omit it and use the built-in defaults.
-
-**Why:** Setters create implicit shared state between frames. A parameter change made
-during one `Track()` call can silently bleed into the next frame if the setter mutates an
-object that is reused across calls. This makes behavior hard to reason about, test, and
-reproduce.
+**Why:** One owner per value means no copy can go stale. The keys, the schema, the
+`--help-params` text and the Python API all come from the same table, so they cannot drift.
 
 **How it works in cuVSLAM:**
 
-`Odometry::Track()` accepts an optional pointer to `Internals`. All fields have concrete
-defaults. `BuildTrackFrameSettings()` converts the selected values to
-`odom::TrackPerFrameSettings`, which is threaded down the call stack without modifying
-stored settings.
+- Each component has one settings struct that holds every value: `odom::Settings` for
+  odometry, `slam::AsyncSlamOptions` for SLAM. There is no separate `Config` struct.
+- Keys start with their component, then follow the structs to the member, by its C++
+  name: `odometry.sof.box3_prefilter` is `odom::Settings::sof_settings.box3_prefilter`,
+  `slam.vpr_options.enabled` is `slam::AsyncSlamOptions::vpr_options.enabled`. There are no
+  aliases.
+- A member of type `params::Param<T>` is **dynamic**: a relaxed atomic that `SetParams()`
+  may change at any time. A plain member is **set at start**.
+- Components keep a `const` reference to the live settings. A reader reads each dynamic
+  value once per unit of work (a frame, an SBA run) into a local.
+- A field that the rig or the mode sets, such as `sof.border_left`, is a `params::Derived`
+  entry with no key of its own.
 
 ```cpp
-// Expert/development use: override feature count for one frame only.
-cuvslam::internal::Internals internals;
-internals.num_desired_tracks = 200;
-odometry.Track(images, {}, {}, &internals);
-
-// The next call uses built-in defaults.
-odometry.Track(images);
+struct KeyFrameSettings {
+  params::Param<float> survivor_from_last = 41.f;  // dynamic
+};
+inline constexpr params::FieldInfo kKeyFrameSettingsFields[] = {
+    params::Field<&KeyFrameSettings::survivor_from_last>("survivor_from_last")
+        .Range(0, 100)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Percent of the last keyframe's tracks below which a frame becomes a keyframe."),
+};
+static_assert(params::FieldCount<KeyFrameSettings>() == std::size(kKeyFrameSettingsFields));
 ```
 
-Construction-time settings stored by `Odometry::Impl` are not changed by the per-frame
-override.
+**Where to add a parameter:**
 
-**What to avoid:**
-
-```cpp
-// BAD — setter mutates shared state and can bleed across frames.
-odometry.SetNumDesiredTracks(200);
-odometry.Track(images);
-```
-
-**Where to add a new per-frame internal parameter:**
-
-1. Confirm that the parameter is for expert/development tuning rather than a normal user
-   feature. Stable user-facing behavior belongs in `Odometry::Config` or another public API.
-2. Add the field and its default to `cuvslam::internal::Internals` in
-   `libs/cuvslam/cuvslam2_internal.h`.
-3. Map it into `odom::TrackPerFrameSettings` in `BuildTrackFrameSettings()` in
-   `libs/cuvslam/cuvslam2.cpp`.
-4. Add it to the appropriate `TrackPerFrameSettings` sub-struct (`sof`, `kf`, `pnp`,
-   `icp`, and so on), then thread it through the call chain without storing it.
-5. Update the Python binding and YAML loader only when the parameter must be available to
-   the corresponding development tools.
+1. Add the member and its default to the settings struct. Use `params::Param<T>` only if
+   every reader accepts any valid value at any time; a value that sizes buffers stays plain.
+2. Add its entry to the struct's table; the `static_assert` fails until you do.
+3. For a dynamic value, read it once per unit of work with `.Get()`.
 
 ---
 
@@ -76,23 +66,13 @@ was ever absent.
 
 **How it works in cuVSLAM:**
 
-`Odometry::Track()` accepts a nullable `Internals` pointer. A null pointer selects
-`Internals{}`. `BuildTrackFrameSettings()` converts the result to a concrete
-`TrackPerFrameSettings`; lower layers do not need to know whether the caller supplied an
-override.
-
-`Internals::kf_override_frame_selection` is an intentional tri-state exception: unset uses
-automatic keyframe selection, `true` forces a keyframe, and `false` forces a non-keyframe.
-Resolve such values at the first layer that has enough context, rather than propagating
-optionality farther down the call stack.
+The constructors resolve `params` and the rig into the concrete live settings; lower layers
+receive `const` references and never see an optional.
 
 ```text
-Internals* (null or expert/development overrides)
-    └─► Internals{} when null
-        └─► BuildTrackFrameSettings() produces TrackPerFrameSettings
-            └─► IVisualOdometry::track(TrackPerFrameSettings&)   // no optional
-                    └─► IMultiSOF::trackNextFrame(TrackPerFrameSettings&)  // no optional
-                            └─► IMonoSOF::track(Settings&)  // no optional
+Odometry(rig, params)
+    └─► odom::Settings, owned by Odometry::Impl, filled from params, then the rig
+        └─► IVisualOdometry, IMultiSOF, SBA services: const odom::Settings&   // no optional
 ```
 
 **What to avoid:**
@@ -135,37 +115,24 @@ at the struct level.
 
 - `sof::Settings` — all feature tracking parameters.
 - `odom::KeyFrameSettings` — keyframe selection thresholds.
-- `odom::TrackPerFrameSettings` — bundles the above two for passing through the VO layer.
 - `sba::Settings`, `pnp::PNPSettings`, etc. — each subsystem owns its config struct.
+- `odom::Settings` — groups them all; it is the root of the odometry parameters.
+- `pipelines::SolverPerFrameSettings` — references to the solver's part of `odom::Settings`.
 
-When a new per-frame parameter category is needed (e.g. ICP overrides), add a new
-sub-struct to `TrackPerFrameSettings` rather than adding individual fields or new function
-parameters:
-
-```cpp
-struct TrackPerFrameSettings {
-  sof::Settings sof;
-  KeyFrameSettings kf;
-  // Add new categories here, not as additional function parameters
-};
-```
+When a solver needs another settings category, add a reference to
+`SolverPerFrameSettings` rather than new function parameters.
 
 ---
 
-## 4. Construction-time config vs internal runtime tuning
+## 4. Configuration and parameters
 
-Settings fall into three categories:
-
-| Category | Example | Where it lives | Stability |
+| Kind | Example | Where it lives | When it can change |
 |---|---|---|---|
-| **Construction-time configuration** | GPU on/off, odometry mode, data export | `Odometry::Config`, passed to the constructor | Public API |
-| **Per-frame internal tuning** | Feature count, border sizes, keyframe threshold | `internal::Internals`, passed to `Track()`, never stored | Unstable expert/development API |
-| **Persistent internal tuning** | SBA window and solver parameters | `internal::InternalParameter`, passed to `ApplyPersistentInternalParameters()` | Internal use only |
+| **Configuration** | GPU on/off, odometry mode, data export, such as `odometry.use_gpu` | A plain member of the component's settings struct, tier `public` | At construction, through `params` |
+| **Set-at-start parameter** | `odometry.sof.ransac_filter`, `odometry.vo_pnp.max_iteration` | A plain member of a settings struct with a table entry | At construction, through `params` |
+| **Dynamic parameter** | `odometry.sof.num_desired_tracks`, `odometry.sba.*`, `odometry.sm.*` | A `params::Param<T>` member | Any time, through `SetParams()` |
 
-If a normal user must choose a value at startup, it belongs in `Config`. If a low-level
-development tool must vary a solver value per frame, it may belong in `Internals`. Values
-that intentionally persist after tracker construction use
-`ApplyPersistentInternalParameters()`.
-
-Do not expose a user-facing feature through `Internals` merely because it is convenient.
-Design a stable public API for that feature instead.
+`cuvslam::GetParamSchema()` (Python `cuvslam.param_schema()`) lists every key with its type,
+default, range, tier (`public`, `fine_tunable` or `developer`) and whether it is dynamic.
+A normal user feature is a key with tier `public`, or another public API; a low-level
+solver value is `fine_tunable` or `developer`.

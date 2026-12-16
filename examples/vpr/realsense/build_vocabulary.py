@@ -23,13 +23,13 @@ import cuvslam as vslam
 from vpr_utils import ENGINE_PATH, IMAGES_DIR, VOCABULARY_PATH
 
 paths = sorted(glob.glob(os.path.join(IMAGES_DIR, '*.png')))
-minimum = vslam.Slam.VprSettings().vocabulary_min_keyframes
+minimum = vslam.param_schema()['slam.vpr_options.min_training_keyframes']['default']
 if len(paths) < minimum:
     raise SystemExit(f'{IMAGES_DIR}/ holds {len(paths)} images; a vocabulary needs at least {minimum}, '
                      'record more with record_images.py')
 # Every image counts; sessions that load the vocabulary keep the default limits
-builder = vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=ENGINE_PATH,
-                                                            vocabulary_max_keyframes=len(paths)))
+builder = vslam.VprVocabularyBuilder({'slam.vpr_options.model_path': ENGINE_PATH,
+                                      'slam.vpr_options.max_training_keyframes': len(paths)})
 print(f'Fitting the vocabulary to {len(paths)} images')
 for path in paths:
     builder.add_image(cv2.imread(path, cv2.IMREAD_GRAYSCALE))
