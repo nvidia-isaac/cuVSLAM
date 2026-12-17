@@ -15,5 +15,6 @@ twine==7.0.0
 
 # Documentation build (used by python/docs/conf.py)
 # Sphinx 8.2+ requires Python 3.11; Thor/Orin use Ubuntu 22.04 with Python 3.10
+# Update doc/THIRD_PARTY_NOTICES.txt when these change: the HTML ships their JavaScript, CSS and fonts
 sphinx==8.1.3
 sphinx-rtd-theme==3.0.2
