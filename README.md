@@ -212,36 +212,39 @@ the engine), not included in the wheels. The rest of cuVSLAM runs without it. In
 
 Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS installation is required.
 
-To install (virtual environment is recommended):
+To install:
 
-1. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest).
-2. Download the wheel matching the table above and your Python version. On Jetson, also match the device family:
-   Orin uses `cu12`; Thor uses `cu13`.
-3. Install with pip:
+1. Create and activate a virtual environment. The [examples](examples/README.md) and
+   [`cuvslam-tools`](tools/python_tools/README.md) need Python 3.11 or newer, because the last Pillow release for
+   Python 3.10 has unfixed vulnerabilities. [uv](https://docs.astral.sh/uv/getting-started/installation/) provides
+   Python 3.12 even where the system Python is 3.10, as on Ubuntu 22.04 and so JetPack 6 on Jetson Orin:
 
-```bash
-pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit
-pip install "./cuvslam_cu12-<version>-<tags>.whl[cuda]" # with CUDA Toolkit wheels from PyPI
-```
+   ```bash
+   uv venv --managed-python --seed --python 3.12 .venv
+   source .venv/bin/activate
+   ```
+
+   To use only the `cuvslam` module from the system Python 3.10, for example next to ROS 2 Humble, create the
+   environment with `python3 -m venv` instead and use the `cp310` wheel.
+2. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest).
+3. Download the wheel matching the table above and the environment's Python: `cp312-abi3` in the uv environment. Pick
+   `cu12` or `cu13` for your CUDA Toolkit; on Jetson, Orin uses `cu12` and Thor uses `cu13`.
+4. Install with pip:
+
+   ```bash
+   pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit; or cuvslam_cu13-*.whl
+   pip install "./cuvslam_cu12-<version>-<tags>.whl[cuda]" # with CUDA Toolkit wheels from PyPI
+   ```
+
+5. For the examples, get the repository and install their requirements:
+
+   ```bash
+   git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM
+   pip install -r examples/requirements.txt
+   ```
 
 Install only one of `cuvslam-cu12` and `cuvslam-cu13` in an environment: both provide the `cuvslam` module, and
 `import cuvslam` warns if more than one cuVSLAM package is installed.
-
-The [examples](examples/README.md) and [`cuvslam-tools`](tools/python_tools/README.md) need Python 3.11 or newer,
-because the last Pillow release for Python 3.10 has unfixed vulnerabilities. Ubuntu 22.04, and so JetPack 6 on Jetson
-Orin, ships Python 3.10. There, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and let it
-provide Python 3.12 for the `cp312-abi3` wheel:
-
-```bash
-uv venv --managed-python --seed --python 3.12 .venv
-source .venv/bin/activate
-pip install cuvslam_cu12-<version>-cp312-abi3-<platform>.whl
-git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM   # the examples live in the repository
-pip install -r examples/requirements.txt
-```
-
-The `cp310` wheel stays available for using the `cuvslam` module from the system Python 3.10, for example next to
-ROS 2 Humble.
 
 If a pre-built wheel is not available for your system, see [Install from Source](#install-from-source) below.
 
