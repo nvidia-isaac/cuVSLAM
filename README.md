@@ -229,7 +229,7 @@ To install:
 2. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest).
 3. Download the wheel matching the table above and the environment's Python: `cp312-abi3` in the uv environment. Pick
    `cu12` or `cu13` for your CUDA Toolkit; on Jetson, Orin uses `cu12` and Thor uses `cu13`.
-4. Install with pip:
+4. Install with pip, from the folder you downloaded the wheel to or with its full path:
 
    ```bash
    pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit; or cuvslam_cu13-*.whl
@@ -384,7 +384,8 @@ nvidia-smi --query-gpu=compute_cap --format=csv,noheader   # e.g. 8.7 -> use 87
 
 ### Enable rerun visualizer for C++ code
 
-1. Create virtual environment and install rerun SDK:
+1. Create virtual environment and install rerun SDK, with [uv](https://docs.astral.sh/uv/getting-started/installation/)
+   providing Python 3.12:
    ```bash
    uv venv --managed-python --seed --python 3.12 .venv
    source .venv/bin/activate
