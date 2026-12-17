@@ -80,6 +80,11 @@ if [ -x "$work/venv/bin/python" ] \
     && ! "$work/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
   rm -rf "$work/venv"
 fi
+# The venv links to its Python, so a downloaded one goes into the work folder: uv's default, under HOME, may not
+# outlive this run (the CMake build's container), and the CTest run uses the venv later.
+if ! uv python find '>=3.11,<3.13' > /dev/null 2>&1; then
+  export UV_PYTHON_INSTALL_DIR="$work/python"
+fi
 uv venv --quiet --allow-existing --python '>=3.11,<3.13' "$work/venv"
 uv pip sync --quiet --python "$work/venv/bin/python" --index-strategy unsafe-best-match "$here/requirements.txt"
 
