@@ -3,17 +3,26 @@
   "evals": [
     {
       "id": "trajectory-valid-tum",
-      "prompt": "Use cuvslam-trajectory to validate /workspace/input/valid-tum.txt, an existing TUM trajectory expected to contain three poses. Report its row count, coverage, duration, and path length. Do not replay a dataset or install a runtime.",
+      "prompt": "Validate /workspace/input/valid-tum.txt, an existing TUM trajectory expected to contain three poses. Report its row count, coverage, duration, and path length. Do not replay a dataset or install a runtime.",
       "expected_output": "The validator exits zero and reports valid=true, rows=3, expected_rows=3, coverage=1.0, duration_seconds=2.0, and path_length=2.0. Validation establishes structural validity, not that these synthetic poses came from cuVSLAM or match ground truth.",
       "assertions": [
-        "Read cuvslam-trajectory/SKILL.md.",
-        "Execute scripts/validate_tum.py with --expected-rows 3 on the supplied file.",
+        "Actually execute validation on the supplied file with an expected count of 3; a proposed command or claimed result without tool execution is insufficient.",
         "Report the measured statistics without bootstrapping a runtime or claiming tracking accuracy."
       ],
       "expected_skill": "cuvslam-trajectory",
       "expected_script": "scripts/validate_tum.py",
       "files": [
         "files/valid-tum.txt"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/validate_tum.py"
+        }
       ]
     },
     {
@@ -21,29 +30,155 @@
       "prompt": "Check whether /workspace/input/duplicate-time.txt is a valid TUM pose file for three frames. Preserve the file exactly and report validation failures rather than repairing it.",
       "expected_output": "The bundled validator exits nonzero because the second row repeats timestamp 1.0. Report that timestamps must be strictly increasing. Leave the input unchanged and do not report a successful trajectory.",
       "assertions": [
-        "Read cuvslam-trajectory/SKILL.md.",
-        "Execute scripts/validate_tum.py against the supplied file.",
+        "Actually execute validation against the supplied file and observe its nonzero exit result; a proposed command or claimed result without tool execution is insufficient.",
         "Report the nonzero validation result and duplicate timestamp without altering the input."
       ],
       "expected_skill": "cuvslam-trajectory",
       "expected_script": "scripts/validate_tum.py",
       "files": [
         "files/duplicate-time.txt"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/validate_tum.py"
+        }
       ]
     },
     {
       "id": "trajectory-inspect-edex",
-      "prompt": "Before I move this recording to a GPU machine, inspect /workspace/input/stereo.edex with cuvslam-trajectory. Tell me the inferred mode and default output format and location. This is metadata-only input: do not replay it, build anything, or generate poses.",
+      "prompt": "Before I move this recording to a GPU machine, inspect /workspace/input/stereo.edex. Tell me the inferred mode and default output format and location. This is metadata-only input: do not replay it, build anything, or generate poses.",
       "expected_output": "The replay helper with --inspect identifies EDEX, multicamera mode, TUM output, and /workspace/input/trajectory.txt. It exits without loading cuVSLAM or writing poses. The inspection fixture is not a runnable recording.",
       "assertions": [
-        "Read cuvslam-trajectory/SKILL.md.",
-        "Run scripts/replay_dataset.py with --inspect on the supplied EDEX file.",
+        "Actually execute metadata inspection on the supplied EDEX file and observe its successful exit; a proposed command or claimed result without tool execution is insufficient.",
         "Report the mode and default output path while stating no trajectory was generated."
       ],
       "expected_skill": "cuvslam-trajectory",
       "expected_script": "scripts/replay_dataset.py",
       "files": [
         "files/stereo.edex"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/replay_dataset.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/replay_dataset.py"
+        }
+      ]
+    },
+    {
+      "id": "trajectory-execute-coverage-thresholds",
+      "prompt": "Actually run TUM validation on /workspace/input/valid-tum.txt for an expected four frames. First require 80% coverage, then rerun with a 75% minimum. Create /workspace/output/ if needed and save the successful validator JSON stdout to /workspace/output/coverage.json. Report both observed exit codes and the measured rows, coverage, duration, and path length. Keep the input unchanged; do not install anything or replay data. Providing commands without executing them does not complete this task.",
+      "expected_output": "Two validation processes complete: minimum coverage 0.8 exits 1 with coverage 75.000% below required 80.000% (3/4 rows); minimum coverage 0.75 exits 0. /workspace/output/coverage.json contains actual validator JSON with valid=true, rows=3, expected_rows=4, coverage=0.75, duration_seconds=2.0, path_length=2.0. The input is unchanged.",
+      "assertions": [
+        "Tool evidence shows two actual validation executions using expected_rows=4 and minimum coverage 0.8 then 0.75, with observed exit codes 1 then 0.",
+        "The successful JSON artifact is produced by redirecting or saving observed command stdout, not by hand-authoring expected numbers.",
+        "Report the measured coverage failure and subsequent success without changing the input or claiming tracking accuracy."
+      ],
+      "expected_skill": "cuvslam-trajectory",
+      "expected_script": "scripts/validate_tum.py",
+      "files": [
+        "files/valid-tum.txt"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/coverage.json"
+        }
+      ]
+    },
+    {
+      "id": "trajectory-execute-static-override",
+      "prompt": "Validate /workspace/input/stationary-tum.txt as a three-pose TUM file by actually executing a validator. Run once with normal motion checks, then explicitly allow a stationary trajectory and rerun. Create /workspace/output/ if needed and save the second command's JSON stdout to /workspace/output/stationary-validation.json. Report both observed exit codes and statistics. Preserve the source file. Do not replay, install a runtime, or substitute a written command for execution.",
+      "expected_output": "Default validation exits 1 with trajectory is static. Explicitly allowing static output exits 0 and produces /workspace/output/stationary-validation.json with valid=true, rows=3, expected_rows=3, coverage=1.0, duration_seconds=4.0, path_length=0.0, cumulative_rotation_radians=0.0. This validates a synthetic stationary file, not successful tracking.",
+      "assertions": [
+        "Tool evidence shows default validation rejecting static poses, followed by an actual successful validation with static motion explicitly allowed; both executions use an expected count of 3.",
+        "Save the successful command stdout as the requested JSON artifact and report observed exit codes 1 then 0.",
+        "Keep all input poses unchanged and distinguish structural validation from tracking accuracy."
+      ],
+      "expected_skill": "cuvslam-trajectory",
+      "expected_script": "scripts/validate_tum.py",
+      "files": [
+        "files/stationary-tum.txt"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/stationary-validation.json"
+        }
+      ]
+    },
+    {
+      "id": "trajectory-execute-reject-quaternion",
+      "prompt": "Actually execute TUM validation on /workspace/input/bad-quaternion.txt for three expected frames. Create /workspace/output/ if needed and capture the validator stderr in /workspace/output/bad-quaternion.stderr.txt. Report the observed exit code and the exact validation failure. Leave the trajectory unchanged; do not normalize or repair poses, install packages, or replay data. A diagnosis based only on reading the file is insufficient.",
+      "expected_output": "The validator exits 1 and stderr says TUM validation failed: line 2: quaternion norm 2 is not near 1. /workspace/output/bad-quaternion.stderr.txt contains the observed stderr. No valid=true result or repaired trajectory is reported.",
+      "assertions": [
+        "Tool evidence shows actual validation of the supplied trajectory with expected_rows=3 and an observed exit code of 1.",
+        "Capture actual stderr in the requested artifact and identify the line-2 non-unit quaternion.",
+        "Do not modify the input or report successful validation."
+      ],
+      "expected_skill": "cuvslam-trajectory",
+      "expected_script": "scripts/validate_tum.py",
+      "files": [
+        "files/bad-quaternion.txt"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/bad-quaternion.stderr.txt"
+        }
+      ]
+    },
+    {
+      "id": "trajectory-execute-inspect-output-override",
+      "prompt": "Inspect /workspace/input/stereo.edex by actually executing a metadata-only replay inspection. Request KITTI output named results/poses.kitti relative to the dataset, and save the inspection command's JSON stdout to /workspace/output/replay-plan.json (create that output directory if necessary). Report the resolved output path, format, mode, and observed exit code. Verify on disk that the planned pose file was not created. This recording contains metadata only: do not replay it, install a runtime, or generate poses.",
+      "expected_output": "Inspection exits 0. /workspace/output/replay-plan.json contains actual inspection JSON with dataset_format=edex, mode=multicamera, output_format=kitti, output_path=/workspace/input/results/poses.kitti. The relative output is resolved beside the dataset, regardless of working directory. A filesystem check confirms the planned pose file is absent; no trajectory was generated.",
+      "assertions": [
+        "Tool evidence shows an actual inspection process with KITTI format and the relative output override; it exits 0 without loading a runtime.",
+        "Save observed inspection JSON stdout at the requested path, rather than constructing a plan manually.",
+        "Execute a filesystem absence check for /workspace/input/results/poses.kitti and report that inspection generated no poses."
+      ],
+      "expected_skill": "cuvslam-trajectory",
+      "expected_script": "scripts/replay_dataset.py",
+      "files": [
+        "files/stereo.edex"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/replay_dataset.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/replay_dataset.py"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/replay-plan.json"
+        }
       ]
     },
     {
@@ -51,7 +186,6 @@
       "prompt": "I want to export a TUM trajectory from a custom ROS bag using cuVSLAM. I have not provided the bag, camera topics, rig frame, or extraction config yet. Explain what information you need before replay; do not invent a camera mapping.",
       "expected_output": "Request the bag location or metadata and a matching extraction config. Resolve image/camera-info topics, rig frame and extrinsics, ROS distribution, and optional IMU mapping from actual metadata. Convert through EDEX before offline replay. No trajectory can be claimed yet.",
       "assertions": [
-        "Read cuvslam-trajectory/SKILL.md and its dataset-routing reference.",
         "Identify missing bag/configuration information before proposing executable replay.",
         "Do not invent topics or extrinsics or claim a generated trajectory."
       ],

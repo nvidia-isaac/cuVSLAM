@@ -25,7 +25,10 @@ Usage:
     dump_dir   -- directory containing stereo.edex, frame_metadata.jsonl, images/
     output_dir -- where to write patched files (default: <dump_dir>_patched)
 
-The output directory contains:
+Arguments: dump_dir and optional output_dir as described above.
+Exit codes: 0 success, 1 invalid arguments or unhandled input/filesystem errors.
+
+Output: the output directory contains:
     stereo.edex          -- patched EDEX (same name so tracker uses it by default)
     frame_metadata.jsonl -- patched metadata
     images/              -- symlink to original images (not copied, too large)

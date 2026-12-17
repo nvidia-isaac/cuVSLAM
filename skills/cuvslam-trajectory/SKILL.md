@@ -1,18 +1,17 @@
 ---
 name: cuvslam-trajectory
 description: >-
-  Replay recorded EuRoC/ASL, KITTI odometry, EDEX, or ROS bag data through NVIDIA
-  cuVSLAM to export trajectory.txt, TUM poses, or KITTI poses. Also inspect replay
-  inputs and validate existing TUM trajectory files. Use for a recorded-data pose
-  deliverable; use cuvslam-onboard for first-time setup or live cameras, and
-  cuvslam-troubleshoot for tracking failures or drift diagnosis.
+  Replay cuVSLAM recordings to TUM/KITTI poses; inspect inputs or validate TUM files. Do not use for live setup or tracking diagnosis.
 license: NVIDIA Community License
 allowed-tools: Read Glob Grep Bash Edit Write WebFetch
 metadata:
   author: Zheng Wang <zhengwang@nvidia.com>
+  tags: [cuvslam, robotics, trajectory]
 ---
 
 # cuVSLAM trajectory replay
+
+## Purpose
 
 Use the bundled scripts instead of writing a one-off tracker. They handle dataset detection, the extra-camera-frame
 case, released/source API differences, atomic output, and validation.
@@ -21,6 +20,28 @@ case, released/source API differences, atomic output, and validation.
 containing `VERSION` and `tools/python_tools/`. Do not assume the skill is installed inside that
 checkout. Inspection and TUM validation use Python's standard library and need no CUDA runtime.
 For validation-only requests, run step 4 directly; for inspection-only requests, stop after step 2.
+
+## Prerequisites
+
+Inspection and TUM validation need Python 3.10+ only. Replay additionally needs a supported NVIDIA GPU/CUDA
+runtime, compatible `cuvslam` and `cuvslam_tools` imports, and real calibrated recorded data.
+The bootstrap reads public release metadata from `api.github.com` over HTTPS and installs the selected official
+GitHub release wheel and local tools with pip; it sends no dataset content or credentials to the metadata API.
+
+## Inputs
+
+Accept a recording or existing TUM file, optional repository/runtime paths, and output/mode overrides.
+For ROS bags, request the bag path or metadata, image and camera-info topics, rig frame and extrinsics, ROS
+version, matching extraction config, and optional IMU mapping. If these are missing, stop at that checklist;
+use `references/dataset-routing.md` once the metadata is available.
+
+## Available Scripts
+
+| Script | Purpose | Arguments |
+| --- | --- | --- |
+| `scripts/replay_dataset.py` | Inspect recordings or replay and validate poses | dataset; `--inspect`, `--repo`, `--output`, `--output-format` |
+| `scripts/bootstrap_runtime.py` | Select/install a matching released runtime | `--repo`; `--cuda-major`, `--wheel`, `--check`, `--dry-run` |
+| `scripts/validate_tum.py` | Validate an existing TUM file | trajectory; `--expected-rows`, `--min-coverage`, `--allow-static` |
 
 ## Defaults
 
@@ -57,7 +78,7 @@ not a command-line option. Before adding an option not shown here, check its exa
 python3 <skill-dir>/scripts/replay_dataset.py --help
 ```
 
-## Required workflow
+## Instructions
 
 1. Resolve the cuVSLAM repository and dataset paths. If the prompt does not identify one dataset and discovery finds
    multiple plausible inputs, ask which one to use.
@@ -114,3 +135,25 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
 - Preserve provider-native exit status and completion output when an evaluator may need execution provenance.
 - If the user asks for KITTI output, pass `--output-format kitti`; otherwise keep the TUM default even for KITTI
   input.
+
+## Output Format
+
+Inspection prints a JSON plan with dataset format, mode, output format, and resolved output path; it creates no
+poses. TUM validation prints JSON statistics including `valid`, `rows`, `expected_rows`, `coverage`,
+`duration_seconds`, and `path_length`. Report the observed exit code and preserve errors for rejected input.
+
+## Examples
+
+For an existing TUM file, run step 4 directly. For a recording inspection, run step 2 with `--inspect` and stop.
+For an actual replay, follow all applicable steps and report the validated pose artifact from step 5.
+
+## Troubleshooting
+
+- A missing or ambiguous dataset requires a resolved path/sequence/config, not an invented recording.
+- Runtime import or wheel selection failure: inspect the existing environment and bootstrap diagnostics before building.
+- Validation failure: report its error and preserve the input. Only relax coverage or allow static output when requested.
+
+## Limitations
+
+Synthetic fixtures and metadata-only EDEX files cannot establish tracking accuracy or exercise GPU replay.
+For live cameras use `cuvslam-onboard`; for drift or calibration diagnosis use `cuvslam-troubleshoot`, if available.
