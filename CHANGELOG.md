@@ -18,6 +18,8 @@
   (JetPack 6), whose system Python is 3.10, the README shows how to get Python 3.12 from uv and install the
   `cp312-abi3` wheel. `docker/Dockerfile.realsense-cu12` installs everything into a uv-managed Python 3.12 venv, and
   the evaluation runs in one
+- The AnyLoc model export runs on Python 3.11 or 3.12, which uv downloads when the machine has neither, so it also
+  gets Pillow 13.0.0 and filelock 4.2.7. A work folder's Python 3.10 venv from an earlier run is recreated
 
 ### Fixed
 

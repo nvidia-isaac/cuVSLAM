@@ -72,9 +72,15 @@ rm -rf "$work/dinov2"
 mkdir "$work/dinov2"
 tar --extract --file "$work/dinov2-$dinov2_commit.tar.gz" --directory "$work/dinov2" --strip-components 1
 
-# The pinned numpy has wheels for Python 3.10 to 3.12 only; uv downloads one when the machine has none.
+# The pinned numpy has wheels up to Python 3.12 only, and the last Pillow for Python 3.10 has unfixed vulnerabilities;
+# uv downloads a Python 3.11 or 3.12 when the machine has none.
 # unsafe-best-match chooses among both indexes as pip does: the PyTorch index holds older copies of PyPI packages.
-uv venv --quiet --allow-existing --python '>=3.10,<3.13' "$work/venv"
+# A Python 3.10 venv from an older run would keep its packages, that Pillow among them, next to the new ones.
+if [ -x "$work/venv/bin/python" ] \
+    && ! "$work/venv/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
+  rm -rf "$work/venv"
+fi
+uv venv --quiet --allow-existing --python '>=3.11,<3.13' "$work/venv"
 uv pip sync --quiet --python "$work/venv/bin/python" --index-strategy unsafe-best-match "$here/requirements.txt"
 
 model="$work/anyloc_vits14_l${layer}_value_${size}"
