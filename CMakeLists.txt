@@ -73,12 +73,13 @@ option(USE_RERUN "Use Rerun for visualization" OFF)
 # Needed for VPR AnyLoc
 cuvslam_dependent_option(USE_TENSORRT "Build the AnyLoc visual place recognition backend (requires TensorRT 8.6+)"
     USE_CUDA)
-# ONNX export in a Python venv, then a TensorRT engine build; see models/anyloc
+# models/anyloc/build_anyloc_engine.sh: ONNX export in a uv venv, then a TensorRT engine build
 cuvslam_dependent_option(CUVSLAM_BUILD_ANYLOC_ENGINE
-    "Build the AnyLoc TensorRT engine (needs network access and a GPU)" USE_TENSORRT)
+    "Build the AnyLoc TensorRT engine (needs network access, uv and a GPU)" USE_TENSORRT)
 
 setup_cuvslam_settings()
 
+include(cmake/ThirdPartyNotices.cmake)
 include(cmake/FindExt.cmake)
 include(cmake/AnyLocModel.cmake)
 
@@ -115,3 +116,7 @@ file(WRITE ${SET_ENV_BAT}   "#!/bin/bash\n"
 if(CUVSLAM_ANYLOC_ENGINE)
     file(APPEND ${SET_ENV_BAT} "export CUVSLAM_ANYLOC_ENGINE=${CUVSLAM_ANYLOC_ENGINE}\n")
 endif()
+
+# Packaged with the C++ package and, extended by python/CMakeLists.txt, with the wheels
+cuvslam_check_third_party_coverage(${CMAKE_SOURCE_DIR}/cmake/ext)
+cuvslam_write_third_party_notices(${CMAKE_BINARY_DIR}/THIRD_PARTY_NOTICES.txt)

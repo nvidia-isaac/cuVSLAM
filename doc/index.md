@@ -12,17 +12,22 @@ and operations go through `cuvslam::Tracker::GetOdometry` and `cuvslam::Tracker:
 standalone `cuvslam::Odometry` and `cuvslam::Slam` instances when you need to drive their `Track()`
 methods directly.
 
-Tracking modes
+Which one you need, odometry, SLAM, or both, is explained in the top-level README's "Odometry,
+SLAM, and Tracker" section.
+
+Odometry modes
 --------------
 
-The tracker supports several odometry modes — see `cuvslam::Odometry::OdometryMode` for the enum
+Odometry supports several modes — see `cuvslam::Odometry::OdometryMode` for the enum
 and per-mode requirements. `Multisensor` accepts at least one RGB-D camera or one overlapping camera
 pair, with an optional IMU, and requires a cuNLS-enabled build. It is configured through
 `cuvslam::Odometry::MultisensorSettings`. A high-level mode chooser table lives in the top-level
-README's "Tracking modes" section.
+README's "Odometry modes" section.
 
-For saving maps and relocalizing with `LocalizeInMap`, see [load_map.md](load_map.md). For recognizing a place
-from a single frame, and closing loops from it, see [place_recognition.md](place_recognition.md).
+For saving maps and relocalizing with `LocalizeInMap`, see [load_map.md](load_map.md). For global localization
+(`LocalizeInMap` without a guess pose), recognizing a place from a single frame, and closing loops from it, see
+[place_recognition.md](place_recognition.md). For mapping into a map file on disk with
+`cuvslam::Slam::Config::map_path` and extending it across sessions, see [large_scale_map.md](large_scale_map.md).
 
 ---
 

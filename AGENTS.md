@@ -16,13 +16,20 @@ python3 -m unittest discover -v -s ./python/tests --locals
 ./build_release.sh --modules_test --api_test
 ```
 
+## Odometry vs SLAM: ask, don't assume
+
+When you run cuVSLAM for a user, write integration code, export a trajectory, or debug accuracy, the user chooses
+odometry, SLAM, or both. "Tracking", "tracker", "pose", and "trajectory" can mean any of them. Decide yourself only when
+the request clearly matches a use case in [Odometry, SLAM, and Tracker](README.md#odometry-slam-and-tracker), and say
+what you chose and why; otherwise ask. In your own output, write "odometry" or "SLAM", not "tracking".
+
 ## Design Concepts
 
 Before making code changes or designing new features, read **[DESIGN_CONCEPTS.md](DESIGN_CONCEPTS.md)**. It documents the architectural decisions that govern how cuVSLAM is structured.
 
 ## CI/CD pipelines
 
-The GitHub Actions CI/CD (build, test, lint, dataset evaluation, nightly release, and dataset provisioning) is documented in the `cuvslam-ci` skill at [cuvslam-skills/cuvslam-ci/SKILL.md](cuvslam-skills/cuvslam-ci/SKILL.md). Read it before changing any `.github/workflows/**`, CI script under `scripts/`, dataset preparation code under `tools/python_tools/cuvslam_tools/dataset_preparation/`, or the test matrix.
+The GitHub Actions CI/CD (build, test, lint, dataset evaluation, nightly release, and dataset provisioning) is documented in the `cuvslam-ci` skill at [.agents/contributor-skills/cuvslam-ci/SKILL.md](.agents/contributor-skills/cuvslam-ci/SKILL.md). Read it before changing any `.github/workflows/**`, CI script under `scripts/`, dataset preparation code under `tools/python_tools/cuvslam_tools/dataset_preparation/`, or the test matrix.
 
 Load-bearing rules:
 
@@ -38,7 +45,7 @@ Load-bearing rules:
 - Keep each library in `libs/` self-contained with its own `CMakeLists.txt` and `test/` subdirectory
 - Use `spdlog` (via `libs/log/`) for all logging — no `printf` or `std::cout` in library code
 - Use the `Pose` type from `cuvslam2.h` for all SE(3) transforms (quaternion + translation)
-- Add new external dependencies as FetchContent entries in `cmake/ext/`
+- Add new external dependencies as FetchContent entries in `cmake/ext/`, each with a `cuvslam_third_party_notice()` or `cuvslam_third_party_not_distributed()` call (`cmake/ThirdPartyNotices.cmake`); a new shipped dependency also needs OSRB approval
 - When generating C++ code, always include `{}` braces for `if` statements, even for single-line bodies. This prevents accidental behavior changes when new statements are added later and keeps control flow explicit and consistent.
 
 **Don't:**
@@ -89,9 +96,14 @@ When creating a git branch, use `<user-name>/<branch-name>`, with `<branch-name>
 - Deleting or overwriting build artifacts or test data
 - Changing versions of FetchContent dependencies in `cmake/ext/`
 
-## Claude Code Skills
+## Agent Skills
 
-Project-specific skills in `cuvslam-skills/` — see `cuvslam-skills/README.md` for descriptions and install steps.
+Customer-facing skills live in `skills/` and are discovered automatically by Codex through the `.agents/skills`
+symlink. See [skills/README.md](skills/README.md) for descriptions, discovery, and installation instructions.
+
+For CI/CD, dataset provisioning, evaluation pipelines, or repository infrastructure work, read
+[.agents/contributor-skills/cuvslam-ci/SKILL.md](.agents/contributor-skills/cuvslam-ci/SKILL.md) directly.
+That contributor skill is outside Codex's customer-skill discovery directory.
 
 ## AGENTS.md Convention
 

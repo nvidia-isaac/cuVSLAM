@@ -4,6 +4,23 @@
 
 ### Changed
 
+- The C++ archives and the Python wheels no longer ship the AnyLoc ONNX model and its reference arrays, which made up
+  59 MB of each package. `cuvslam.build_anyloc_engine()` and the archives' `share/cuvslam/anyloc/build_anyloc_engine.sh`
+  download the pinned DINOv2 source and checkpoint and export the model on the host before they build the engine,
+  which takes network access, curl and [uv](https://docs.astral.sh/uv/). The Python wheels now depend on uv, and
+  `build_anyloc_engine()` takes a `work_dir` that keeps the downloads for the next call
+- Building the AnyLoc engine from source runs the same script and needs uv instead of a Python 3.10 to 3.12 with the
+  venv module. `CUVSLAM_ANYLOC_PYTHON` and `CUVSLAM_DINOV2_CHECKPOINT` are gone: without network access, put the
+  downloads into the build tree's `anyloc/`
+
+## [18.0.0] - 2026-11-13
+
+Adds visual global localization: SLAM finds the rig in a saved map without a guess pose, using AnyLoc visual place
+recognition on TensorRT. `Tracker` now takes an explicit mode, and the Python wheels are renamed `cuvslam-cu12` and
+`cuvslam-cu13`.
+
+### Changed
+
 - `Tracker` now takes a required `Tracker::Mode` (`cuvslam.Tracker.Mode` in Python) as its second
   constructor argument, choosing between odometry alone or odometry with SLAM, and between running
   the bundle adjuster and SLAM on background threads (realtime) or in the calling thread (offline).
@@ -24,9 +41,26 @@
   `done()`, `wait(timeout)` and `result(timeout)`; the latter two wait without holding the GIL. `localize_in_map`
   loses its `start_cb` and `finish_cb` arguments, and its request has `started()`. No Python code runs on the SLAM
   thread anymore, and a request does not keep its `Slam` alive
+- `Slam::LocalizeInMap` takes `const Pose* guess_pose` (nullptr: place recognition) instead of `const Pose&`, and an
+  optional `attach` that makes the session write its map into the loaded folder
+- `Slam::Config::map_cache_path` is now `map_path`, a `std::string` (`map_path` in Python). With it set, the new
+  `FlushMap` (`flush_map`) saves the map there and `SaveMap` fails
+- CUDA builds need TensorRT 8.6+ and build the AnyLoc engine, which needs a GPU and network access.
+  `-DUSE_TENSORRT=OFF` skips both; `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF` skips only the engine
 
 ### Added
 
+- Visual global localization: with `Slam::Config::use_vpr` and an AnyLoc engine (`VprSettings::model_path`),
+  `LocalizeInMap` finds the rig in a saved map without a guess pose, verifying up to
+  `LocalizationSettings::vpr_candidates` places that visual place recognition (DINOv2 and VLAD on TensorRT) proposes
+- `Slam::RecognizePlaceByFrame` (`recognize_place_by_frame`), and `LoopClosureMode::VPR`, which looks for loop
+  closures at recognized places
+- `VprVocabularyBuilder` and `VprSettings::vocabulary_path`: one place recognition vocabulary for all sessions of an
+  operating domain
+- AnyLoc engine builder: `anyloc_engine_builder` with its model in the C++ archives, `cuvslam.build_anyloc_engine` in
+  the wheels
+- `cuvslam_vpr_reporter` and `cuvslam_vpr_vocabulary` tools, and `--use_vpr` and `--loop_closure_mode` in
+  `cuvslam_tracker` and `cuvslam_reporter`
 - `IsCudaBuild()` (`cuvslam.is_cuda_build()` in Python): whether the library is built with CUDA support
 - `cuda` extra for the Python wheels (x86_64 and Jetson Thor): `pip install "<wheel>[cuda]"` installs the cuBLAS,
   cuSOLVER and cuSPARSE wheels from PyPI, so no system CUDA Toolkit is needed
@@ -58,6 +92,16 @@
   advisories, BDSA-2026-37840 to BDSA-2026-38134) and, in the AnyLoc export venv, filelock 4.2.7
   (11 advisories, BDSA-2026-38098 to BDSA-2026-38635). Neither has a fixed release for Python 3.10,
   which stays on Pillow 12.3.0 and filelock 4.0.12
+
+## [17.0.1] - 2026-10-08
+
+### Fixed
+
+- Process abort (`std::out_of_range` on the bundle adjustment thread) in Multisensor and Inertial odometry with an IMU and asynchronous SBA
+- Untriangulated landmarks receiving invalid positions from bundle adjustment before gravity is initialized
+- Track masks: invalid masks are rejected, an all-excluding mask no longer throws `cudaErrorInvalidValue` in
+  Multisensor mode, GPU masks apply to the current frame, and masks of another resolution are resized before masking
+  depth
 
 ## [17.0.0] - 2026-07-21
 

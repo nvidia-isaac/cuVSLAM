@@ -7,40 +7,56 @@
 
 ## Overview
 
-cuVSLAM is the library by NVIDIA, providing various Visual Tracking Camera modes and Simultaneous Localization and Mapping (SLAM) capabilities. Leveraging CUDA acceleration and a rich set of features, cuVSLAM delivers highly accurate, computationally efficient, real-time performance.
+cuVSLAM is the library by NVIDIA, providing visual odometry in several sensor modes and simultaneous localization and mapping (SLAM) capabilities, including [visual global localization](#visual-global-localization) in a saved map without a guess pose. Leveraging CUDA acceleration and a rich set of features, cuVSLAM delivers highly accurate, computationally efficient, real-time performance.
 
-**cuVSLAM works out of the box.** All internal algorithms use carefully engineered defaults or adapt automatically to the environment and motion profile — no parameter tuning is required or expected. To get started, provide two things: accurate camera calibration (intrinsics and extrinsics) and a sensor configuration (which tracking mode matches your rig). Everything else is handled internally.
+**cuVSLAM works out of the box.** All internal algorithms use carefully engineered defaults or adapt automatically to the environment and motion profile — no parameter tuning is required or expected.
 
 ![Overview](examples/assets/pycuvslam_overview.jpg)
 
 ## Table of Contents
 
-- [Tracking modes](#tracking-modes)
-- [Visual place recognition](#visual-place-recognition)
+- [Odometry, SLAM, and Tracker](#odometry-slam-and-tracker)
+- [Odometry modes](#odometry-modes)
+- [Visual global localization](#visual-global-localization)
+- [Large-scale maps](#large-scale-maps)
 - [Using cuVSLAM](#using-cuvslam)
 - [Performance](#performance)
 - [Install PyCuVSLAM](#install-pycuvslam)
 - [Build cuVSLAM](#build-cuvslam)
 - [FAQ](#faq)
-- [Development](#development)
+- [Development](DEVELOPMENT.md)
+- [Agent Skills](#agent-skills)
 - [Feedback](#feedback)
 - [License](#license)
 - [Citation](#citation)
 
-# Tracking modes
+# Odometry, SLAM, and Tracker
 
-cuVSLAM's tracker supports several odometry modes selected via `Odometry::Config::odometry_mode`
-(C++) / `cuvslam.Odometry.OdometryMode` (Python). Modes differ in which sensors they require, which
-ones they can additionally fuse, and how they handle scale. Pick the mode that matches the most
-informative sensor set on your rig:
+Odometry and SLAM serve different use cases. A robot can use both at the same time.
+
+- Use **odometry** for sensor fusion, ego-motion estimation, and steering. It gives a smooth estimate of how the robot
+  moves, but drifts over time.
+- Use **SLAM** to build a map and plan routes to goals on it. When the robot recognizes a place it has visited before
+  (loop closure), SLAM can correct drift and make the estimated position jump on the map.
+
+`Tracker` is a simple wrapper that makes it easy to use odometry and SLAM together. It runs odometry and, in the
+`OdometryWithSlam*` modes, SLAM on top of it, and returns both poses. `Realtime` modes run bundle adjustment and SLAM on
+background threads; `Offline` modes run everything in the calling thread and are reproducible
+([required settings](TROUBLESHOOTING.md#use-blocking-single-thread-execution-mode)).
+
+# Odometry modes
+
+Odometry supports several modes selected via `Odometry::Config::odometry_mode` (C++) /
+`cuvslam.Odometry.OdometryMode` (Python). Modes differ in which sensors they require, which ones they can additionally
+fuse, and how they handle scale. Pick the mode that matches the most informative sensor set on your rig:
 
 | Mode | Required sensors | Optional sensors | Mode-specific settings | When to use |
 |------|------------------|------------------|------------------------|-------------|
-| `Mono` | 1 camera | — | — | Single-camera tracking; cheapest setup but scale-ambiguous. |
+| `Mono` | 1 camera | — | — | Single-camera odometry; cheapest setup but scale-ambiguous. |
 | `RGBD` | 1 RGB-D camera (aligned RGB + depth) | — | `RGBDSettings` | Single depth-aligned camera (e.g. RealSense, TUM RGB-D). |
 | `Multicamera` | ≥2 cameras with at least one overlapping pair (a stereo pair) | up to 32 cameras total | — | Stereo or multi-stereo rigs. Most accurate purely-visual mode. |
 | `Inertial` | 1 stereo pair + 1 IMU | — | — | Stereo VIO. Adds robustness to brief visual failures. |
-| `Multisensor` | ≥1 RGB-D camera **or** ≥1 overlapping camera pair; cuNLS-enabled build | Additional RGB/RGB-D cameras, 0 or 1 IMU | `MultisensorSettings` | Any-mix RGB / RGB-D rigs with optional IMU, including one RGB-D camera with IMU. |
+| `Multisensor` | ≥1 RGB-D camera **or** ≥1 overlapping camera pair; cuNLS-enabled build | Additional cameras with or without depth, 0 or 1 IMU | `MultisensorSettings` | Mixed rigs of cameras with and without depth (grayscale or RGB), with optional IMU, including one RGB-D camera with IMU. |
 
 Notes:
 - `Multisensor` is the only mode that requires a cuNLS-enabled build — see
@@ -54,24 +70,31 @@ Notes:
 
 ## Multisensor mode
 
-Multisensor tracking is experimental: tracking may be inaccurate or fail for some sensor configurations and scenes.
+Cameras can provide grayscale or RGB images, each with or without an aligned depth image. Metric scale must come
+from at least one depth camera or from a camera pair whose fields of view overlap according to the rig calibration,
+so a single camera without depth, or cameras without depth that do not overlap, are rejected at construction.
 RGB-D cameras must use the pinhole model; cameras without depth support every distortion model.
 
-# Visual place recognition
+# Visual global localization
 
-Loop closure answers "have I drifted?" and, by default, needs a pose to search around. Visual place recognition
-answers "where am I?" from a single image and no pose at all. That is what a **kidnapped robot** needs: a robot switched on inside
-a map it has never localized in, or picked up mid-run and put down elsewhere, has no prior to search around.
+Global localization finds the robot in a saved map without a guess pose, using visual place recognition (VPR).
+Loop closure answers "have I drifted?" and, by default, needs a pose to search around. VPR answers "which mapped place
+does this look like?" from a single image and no pose at all. That is what a **kidnapped robot** needs: a robot
+switched on inside a map it has never localized in, or picked up mid-run and put down elsewhere, has no guess pose to
+search around.
 
-`Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, written into the SLAM
-map when it is saved. A match names a node rather than a stored pose, so the pose it reports follows loop closures and
-pose graph optimization instead of being the drifted one that was current when the frame was mapped. Resolving a
-kidnapping is `LocalizeInMap`'s job: called without a guess pose, it takes candidate places from the saved map's place
-recognition map and verifies them against that map's landmarks, instead of searching a grid around a guess the robot
-does not have.
+`Slam` keeps a place recognition map alongside the pose graph: one frame per pose graph node, saved with the SLAM
+map. A match returns the matched node's current pose, which includes later corrections from loop closures and pose
+graph optimization, not the drift present when the frame was mapped. Resolving a kidnapping is `LocalizeInMap`'s job:
+called without a guess pose, it takes candidate places from the saved map's place recognition map and verifies them
+against that map's landmarks, instead of searching a grid around a guess the robot does not have.
 
-Place recognition runs [AnyLoc](https://anyloc.github.io/), a VLAD aggregation of DINOv2 features, on the GPU, from a
-TensorRT engine that [models/anyloc](models/anyloc/README.md) builds.
+Place recognition runs [AnyLoc](https://anyloc.github.io/) on the GPU, from a TensorRT engine that
+[models/anyloc](models/anyloc/README.md) builds: DINOv2 (ViT-S/14) describes each keyframe's image, scaled to 322x322,
+with one feature per 14x14 patch, and VLAD pools them over 32 clusters into one descriptor. A query compares the
+frame's descriptor with every mapped one by cosine similarity, and `LocalizeInMap` verifies up to five of the closest
+places with PnP against the map's landmarks. On an RTX 4090 AnyLoc takes about 0.5 ms per image, and a query of a
+300-frame map 3 to 5 ms; without `sync_mode` both run on the SLAM thread, so odometry does not wait for them.
 Both APIs expose it the same way:
 
 | Task | C++ (`cuvslam::Slam`) | Python (`cuvslam.Slam`) |
@@ -79,12 +102,29 @@ Both APIs expose it the same way:
 | Turn it on | `Config::use_vpr = true` and `VprSettings::model_path` | `Config(use_vpr=True, vpr_settings=VprSettings(model_path=...))` |
 | Ask where a frame was taken | `RecognizePlaceByFrame` | `recognize_place_by_frame` |
 | Save it with the SLAM map | `SaveMap` | `save_map` |
-| Relocalize without a guess pose | `LocalizeInMap` with no `guess_pose` | `localize_in_map(..., guess_pose=None)` |
+| Localize in a saved map without a guess pose | `LocalizeInMap` with no `guess_pose` | `localize_in_map(..., guess_pose=None)` |
 | Close loops from it | `Config::loop_closure_mode = LoopClosureMode::VPR` | `Config(loop_closure_mode=LoopClosureMode.VPR)` |
 | Share one vocabulary across sessions | `cuvslam::VprVocabularyBuilder`, `VprSettings::vocabulary_path` | `cuvslam.VprVocabularyBuilder`, `VprSettings(vocabulary_path=...)` |
 
-[doc/place_recognition.md](doc/place_recognition.md) walks through a mapping run and a relocalizing run, explains how
-it closes loops, and how to evaluate it with `cuvslam_vpr_reporter`.
+[doc/place_recognition.md](doc/place_recognition.md) walks through a mapping run and a localizing run in Python and
+C++, explains how it closes loops, and how to evaluate it with `cuvslam_vpr_reporter`;
+[examples/kitti](examples/kitti/README.md#global-localization-without-a-guess-pose) runs it on KITTI,
+[examples/vpr/coda](examples/vpr/coda/README.md) on CODa, and
+[examples/vpr/realsense](examples/vpr/realsense/README.md) on a live RealSense camera.
+
+`cuvslam.build_anyloc_engine(path)` or `anyloc_engine_builder` builds the engine
+([models/anyloc](models/anyloc/README.md)). From the command line, `cuvslam_tracker --use_slam true --use_vpr true`
+maps with place recognition, `cuvslam_vpr_vocabulary` fits a vocabulary, and `cuvslam_vpr_reporter` measures
+recognition ([tools/python_tools](tools/python_tools/README.md#visual-place-recognition)).
+
+# Large-scale maps
+
+Large maps don't have to fit in memory whole or be built in a single run. In connected mode, enabled with
+`Slam::Config::map_path` (Python: `Slam.Config.map_path`), cuVSLAM keeps the map in a memory-mapped LMDB database on
+disk: the session reads landmarks from it only as it needs them, and the operating system caches the file in free
+memory, making the most of the memory the robot has. A big map opens without being loaded whole, and later runs attach
+to it with `LocalizeInMap` and keep extending it. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it works,
+how to use it, and its limits.
 
 # Using cuVSLAM
 
@@ -114,7 +154,7 @@ To use cuVSLAM in a ROS2 environment:
 
 # Performance
 
-cuVSLAM is a highly optimized visual tracking library validated across numerous public datasets and popular robotic camera setups. For detailed benchmarking and validation results, please refer to our [technical report](https://arxiv.org/html/2506.04359v3#S3).
+cuVSLAM is a highly optimized library validated across numerous public datasets and popular robotic camera setups. For detailed benchmarking and validation results, please refer to our [technical report](https://arxiv.org/html/2506.04359v3#S3).
 
 <img src="examples/assets/cuvslam_performance.png" alt="cuVSLAM performance" width="800" />
 
@@ -132,7 +172,7 @@ The accuracy and robustness of cuVSLAM can be influenced by several factors. If 
 
 - **Image Quality**: Ensure good image quality by using suitable lenses, correct exposure, and proper white balance to avoid clipping large image regions. For significant distortion or external objects within the camera's field of view, please refer to our guide on [static masking](examples/kitti/README.md#static-masks)
 
-- **Motion Blur**: Excessive motion blur can negatively impact tracking. Ensure that exposure times are short enough to minimize motion blur. If avoiding motion blur isn't feasible, consider increasing the frame rate or try the following [Mono-Depth](examples/realsense/README.md#running-monocular-depth-visual-odometry) or [Stereo Inertial](examples/realsense/README.md#running-stereo-inertial-odometry) tracking modes
+- **Motion Blur**: Excessive motion blur can negatively impact tracking. Ensure that exposure times are short enough to minimize motion blur. If avoiding motion blur isn't feasible, consider increasing the frame rate or try the following [Mono-Depth](examples/realsense/README.md#running-monocular-depth-visual-odometry) or [Stereo Inertial](examples/realsense/README.md#running-stereo-inertial-odometry) odometry modes
 
 See [Troubleshooting](#troubleshooting)
 
@@ -163,9 +203,12 @@ combinations require an [installation from source](#install-from-source).
   Toolkit from JetPack). When installed, they take precedence over a system CUDA Toolkit, unless another module has
   already loaded these libraries.
 
-Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`), not included in the wheels. The
-rest of cuVSLAM runs without it. Install it separately, or with the `tensorrt` extra (x86_64 and Jetson Thor). Then
-build the AnyLoc engine for your GPU once with `cuvslam.build_anyloc_engine(path)`.
+Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
+the engine), not included in the wheels. The rest of cuVSLAM runs without it. Install it separately, or with the
+`tensorrt` extra (x86_64 and Jetson Thor). Then build the AnyLoc engine for your GPU once with
+`cuvslam.build_anyloc_engine(path)`. It downloads the DINOv2 model and exports it first, with the
+[uv](https://docs.astral.sh/uv/) the wheels depend on, which takes network access and curl
+([models/anyloc](models/anyloc/README.md#an-engine-belongs-to-one-gpu-architecture-and-one-tensorrt)).
 
 Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS installation is required.
 
@@ -214,8 +257,8 @@ Pre-built C++ SDK archives are available on the
 The desktop/server row represents four archives covering both Ubuntu versions with both listed CUDA versions. Select
 the archive matching your target, Ubuntu version, and CUDA version. Each archive contains `bin/libcuvslam.so`,
 `bin/cuvslam_api_launcher`, the public headers under `include/cuvslam/`, and the
-[AnyLoc engine](models/anyloc/README.md) builder `bin/anyloc_engine_builder` with its model under
-`share/cuvslam/anyloc/`.
+[AnyLoc engine](models/anyloc/README.md) builder `bin/anyloc_engine_builder` with
+`share/cuvslam/anyloc/build_anyloc_engine.sh`, which downloads and exports the model the builder needs.
 
 For Python usage, [pre-built wheels](#install-from-wheels) are the recommended approach.
 
@@ -227,8 +270,8 @@ For Python usage, [pre-built wheels](#install-from-wheels) are the recommended a
 * [CUDA Toolkit 12.6 or later](https://developer.nvidia.com/cuda/toolkit) for the default `USE_CUNLS=ON` build, [Jetpack 6.1/6.2/7.0/7.1](https://docs.nvidia.com/jetson/)
     * Older CUDA 12 versions require configuring with `-DUSE_CUNLS=OFF` (see [cuNLS](#cunls)).
 * [TensorRT 8.6+](https://developer.nvidia.com/tensorrt), unless configured with `-DUSE_TENSORRT=OFF`
-* A GPU and network access to build the [AnyLoc engine](models/anyloc/README.md), unless configured with
-  `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF`
+* A GPU, network access and [uv](https://docs.astral.sh/uv/) to build the [AnyLoc engine](models/anyloc/README.md),
+  unless configured with `-DCUVSLAM_BUILD_ANYLOC_ENGINE=OFF`
 * `apt update && apt install g++ cmake git git-lfs python3-dev python3-venv`
     * git + git-lfs to clone this repository
     * CMake 3.19+, gcc
@@ -354,7 +397,12 @@ Ubuntu 22.04 or newer, on Jetson Orin (`cu12`) and on Jetson Thor (`cu13`); see 
 
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
 
+# Agent Skills
 
+Customer-facing skills live under [skills/](skills/README.md), with `.agents/skills` and `.claude/skills` aliases
+for local discovery. They cover cuVSLAM setup, troubleshooting, and dataset trajectory replay. The contributor-only
+[CI/CD skill](.agents/contributor-skills/cuvslam-ci/SKILL.md) covers repository development workflows. See the skills
+README for local discovery and installation.
 
 # Feedback
 
@@ -363,6 +411,10 @@ Are you having problems running cuVSLAM or PyCuVSLAM? Do you have any suggestion
 # License
 
 This project is licensed under the NVIDIA Community License, for details refer to the [LICENSE](LICENSE) file.
+The third-party software included in the binary packages is listed in their `THIRD_PARTY_NOTICES.txt`, at the top
+of the C++ package and in the `cuvslam` directory of the Python wheels; a build writes it to its build directory. The
+third-party JavaScript, CSS and fonts in the documentation are listed in
+[doc/THIRD_PARTY_NOTICES.txt](doc/THIRD_PARTY_NOTICES.txt), which also ships at the top of the documentation bundle.
 
 # Citation
 

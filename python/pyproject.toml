@@ -25,7 +25,8 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Environment :: GPU :: NVIDIA CUDA",
 ]
-dependencies = ["pyyaml>=5.3.1"]
+# uv: build_anyloc_engine() exports the AnyLoc model in a venv that uv makes
+dependencies = ["pyyaml>=5.3.1", "uv>=0.13.7"]
 
 [project.optional-dependencies]
 # CUDA libraries from PyPI instead of a system CUDA Toolkit, for release wheels; release builds swap in the wheel's

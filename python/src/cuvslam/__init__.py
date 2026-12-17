@@ -1,11 +1,16 @@
 # Copyright (c) 2026, NVIDIA CORPORATION. All rights reserved.
 #
-# NVIDIA software released under the NVIDIA Open Software License is intended to be used permissively and enable the
-# further development of AI technologies. Subject to the terms of this License, NVIDIA confirms that you are free to
-# commercially use, modify, and distribute the software with NVIDIA hardware. NVIDIA does not claim ownership to any
-# outputs generated using the software or derivative works thereof. By using, reproducing, modifying, distributing,
-# performing or displaying any portion or element of the software or derivative works thereof, you agree to be bound by
-# this License.
+# NVIDIA software released under the NVIDIA Community License is intended to be used to enable
+# the further development of AI and robotics technologies. Such software has been designed, tested,
+# and optimized for use with NVIDIA hardware, and this License grants permission to use the software
+# solely with such hardware.
+# Subject to the terms of this License, NVIDIA confirms that you are free to commercially use,
+# modify, and distribute the software with NVIDIA hardware. NVIDIA does not claim ownership of any
+# outputs generated using the software or derivative works thereof. Any code contributions that you
+# share with NVIDIA are licensed to NVIDIA as feedback under this License and may be incorporated
+# in future releases without notice or attribution.
+# By using, reproducing, modifying, distributing, performing, or displaying any portion or element
+# of the software or derivative works thereof, you agree to be bound by this License.
 
 """cuVSLAM Python bindings."""
 
@@ -89,19 +94,38 @@ from . import _cuvslam as _core
 from . import utils
 
 
-def build_anyloc_engine(engine_path):
-    """Build the AnyLoc TensorRT engine for this GPU and TensorRT with the builder and model this package ships."""
+def build_anyloc_engine(engine_path, work_dir=None):
+    """Build the AnyLoc TensorRT engine for this GPU and TensorRT, from the DINOv2 model it downloads.
+
+    Runs the ``build_anyloc_engine.sh`` this package ships, which needs network access and curl: it downloads the
+    pinned DINOv2 model, exports it to ONNX in a venv that uv, a dependency of this package, makes, and builds the
+    engine with this package's builder, which checks it against the export's fp32 descriptors.
+
+    Args:
+        engine_path: Where to write the engine.
+        work_dir: Where to keep the downloads, the venv, the ONNX model and its reference arrays, so that another
+            call downloads nothing; without it, only the engine is kept. The script runs the venv's Python, so it has
+            to be a folder only you can write to.
+
+    Raises:
+        subprocess.CalledProcessError: If the engine was not built; the script prints why.
+    """
     anyloc = os.path.join(os.path.dirname(__file__), 'anyloc')
-    model = os.path.join(anyloc, 'anyloc_vits14_l9_value_322')
+    command = ['bash', os.path.join(anyloc, 'build_anyloc_engine.sh'), os.path.join(anyloc, 'anyloc_engine_builder'),
+               os.path.join(anyloc, 'reference_image.png'), os.fspath(engine_path)]
+    if work_dir is not None:
+        command.append(os.fspath(work_dir))
+    from uv import find_uv_bin
+
     env = dict(os.environ)
+    # The uv this package depends on, wherever pip put it: not necessarily on PATH, as in a venv that is not activated
+    env['PATH'] = os.pathsep.join(filter(None, [os.path.dirname(find_uv_bin()), env.get('PATH')]))
     spec = importlib.util.find_spec('tensorrt_libs')
     if spec is not None:
         # The TensorRT of the [tensorrt] extra, which VPR runs with too
         env['LD_LIBRARY_PATH'] = os.pathsep.join(
             [*(spec.submodule_search_locations or []), *filter(None, [env.get('LD_LIBRARY_PATH')])])
-    subprocess.run([os.path.join(anyloc, 'anyloc_engine_builder'), f'--onnx={model}.onnx', f'--engine={engine_path}',
-                    f'--reference_input={model}_reference_input.npy',
-                    f'--reference_output={model}_reference_output.npy'], check=True, env=env)
+    subprocess.run(command, check=True, env=env)
 
 
 # # Explicit exports for better IntelliSense

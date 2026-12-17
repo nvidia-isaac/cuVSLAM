@@ -10,7 +10,9 @@ pose is not sufficiently accurate. For installation or build issues, see
 
 **cuVSLAM is not tunable — it works out of the box.** All internal algorithms use carefully engineered defaults or
 adapt automatically to the environment and motion profile. No internal parameter tuning is required or expected.
-When tracking is inaccurate, the root cause is almost always in the inputs, not the algorithm parameters:
+When tracking is inaccurate, the root cause is almost always in the inputs, not the algorithm parameters. First find
+out which pose is wrong: the odometry pose or the SLAM pose
+([Odometry, SLAM, and Tracker](README.md#odometry-slam-and-tracker)):
 
 1. Accurate intrinsic calibration.
 2. Accurate extrinsic calibration for stereo or multi-camera setups.
@@ -18,7 +20,7 @@ When tracking is inaccurate, the root cause is almost always in the inputs, not 
 4. Sharp images with low noise.
 5. Scenes that include large, rigid, textured objects.
 6. Avoidance of scenes with strong repetitive patterns or structures.
-7. Correct sensor configuration (tracking mode, rig description).
+7. Correct sensor configuration (odometry mode, rig description).
 8. Correct coordinate frames for input and output poses.
 9. Sequential frames with small time/pose deltas (no dropped or missing frames).
 
@@ -480,9 +482,8 @@ Mono → RGBD → Stereo Inertial → Stereo → Multicamera; Multisensor depend
 
 Multisensor (see [examples/multisensor/](examples/multisensor/README.md)) does not slot at a fixed
 position — its accuracy scales with the sensor set it is given. It requires at least one RGB-D
-camera or one overlapping camera pair, a cuNLS-enabled build, and currently supports pinhole cameras only. Official
-release wheels include cuNLS. Multisensor is experimental and may be inaccurate or fail for some sensor configurations
-and scenes. A single RGB-D + IMU rig is roughly RGBD-class. A multi-stereo + RGB-D + IMU rig may approach or exceed
+camera or one overlapping camera pair and a cuNLS-enabled build; RGB-D cameras currently must use the pinhole model,
+while cameras without depth support every distortion model. Official release wheels include cuNLS. A single RGB-D + IMU rig is roughly RGBD-class. A multi-stereo + RGB-D + IMU rig may approach or exceed
 Multicamera under favorable conditions, but this is an empirical expectation rather than a guarantee; benchmark the
 actual rig and environment. Use Multisensor when you have a mixed-camera-type rig or want IMU fusion on a non-stereo
 configuration; otherwise prefer the mode that exactly matches your rig.
@@ -671,8 +672,10 @@ message whenever more commands are queued to the SLAM thread than the configured
 Note that a single slow command—loading a large map, for example—delays every keyframe queued behind it, so the
 queue length is what matters, not only the number of keyframes.
 
-If you see this warning, reduce the SLAM workload: lower `max_map_size`, increase `throttling_time_ms` to make loop
-closures less frequent, or set `map_path` so a large map is kept on disk instead of in memory.
+If you see this warning, reduce the SLAM workload: lower `max_map_size`, or increase `throttling_time_ms` to make loop
+closures less frequent. By default SLAM also keeps the whole map in memory, so on long runs use connected mode
+([doc/large_scale_map.md](doc/large_scale_map.md)) to keep most of it in a memory-mapped file on disk; it saves memory,
+not SLAM time.
 
 **C++ API**
 

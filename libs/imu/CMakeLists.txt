@@ -55,8 +55,8 @@ if(USE_CUDA)
     set(LIBS ${LIBS} cuda_modules)
 endif()
 
-set(HEADERS ${HEADERS} gyro_bias_nec.h)
-set(SOURCES ${SOURCES} gyro_bias_nec.cpp)
+set(HEADERS ${HEADERS} gyro_bias_nec.h opengv_eigensolver.h)
+set(SOURCES ${SOURCES} gyro_bias_nec.cpp opengv_eigensolver.cpp)
 
 setup_staticlib_project(
         MODULE_NAME ${MODULE_NAME}
@@ -64,5 +64,13 @@ setup_staticlib_project(
         SOURCES ${SOURCES}
         LIBRARIES ${LIBS}
 )
+
+# BSD-3-Clause: the binary packages reproduce OpenGV's notice for the code adapted from it
+cuvslam_third_party_notice(NAME OpenGV VERSION 91f4b19c73450833a40e463ad3648aae80b3a7f3
+    URL https://github.com/laurentkneip/opengv LICENSE BSD-3-Clause
+    NOTE "cuVSLAM contains three functions of OpenGV's relative pose eigensolver, modified by NVIDIA:\n\
+the summation terms, the matrix M for a given rotation and its smallest eigenvalue\n\
+(libs/imu/opengv_eigensolver.cpp)."
+    FILES ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.opengv)
 
 add_subdirectory(test)

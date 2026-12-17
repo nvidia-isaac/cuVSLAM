@@ -13,6 +13,8 @@
 # of the software or derivative works thereof, you agree to be bound by this License.
 
 include(CMakeParseArguments)
+include(CMakePushCheckState)
+include(CheckCXXSourceCompiles)
 
 # Declare an option that needs <dependency>: AUTO (the default) follows it, and ON without it is an error.
 # A cached ON is thus always the user's choice. AUTO counts as true in if(), so <name> is set to ON or OFF
@@ -123,8 +125,25 @@ macro(setup_cuvslam_settings)
 
         # Architecture-specific flags
         if (${CMAKE_HOST_SYSTEM_PROCESSOR} MATCHES "arm64|aarch64")
-            # Compile for compatible ARM hardware (Nano, TX2, Xavier, etc.)
-            target_compile_options(cuvslam_settings INTERFACE -march=native)
+            # One aarch64 package runs on every supported CPU, so the default is the Jetson Orin
+            # (Cortex-A78AE) feature set rather than the build host's: Thor-only features such as SVE
+            # raise SIGILL on Orin. "native" is fine for binaries that never leave the build machine.
+            set(_cuvslam_orin_march "armv8.2-a+fp16+dotprod+rcpc")
+            set(CUVSLAM_AARCH64_MARCH "${_cuvslam_orin_march}" CACHE STRING
+                "-march for aarch64 host code; must not exceed the oldest supported CPU (Jetson Orin)")
+            # Packages are built with the default, so it must not enable SVE; another value is the builder's call
+            if (CUVSLAM_AARCH64_MARCH STREQUAL _cuvslam_orin_march)
+                cmake_push_check_state(RESET)
+                set(CMAKE_REQUIRED_FLAGS "-march=${CUVSLAM_AARCH64_MARCH}")
+                unset(CUVSLAM_AARCH64_MARCH_WITHOUT_SVE CACHE)
+                check_cxx_source_compiles("#ifdef __ARM_FEATURE_SVE\n#error SVE\n#endif\nint main() { return 0; }"
+                    CUVSLAM_AARCH64_MARCH_WITHOUT_SVE)
+                cmake_pop_check_state()
+                if (NOT CUVSLAM_AARCH64_MARCH_WITHOUT_SVE)
+                    message(FATAL_ERROR "-march=${CUVSLAM_AARCH64_MARCH} enables SVE, which Jetson Orin lacks")
+                endif()
+            endif()
+            target_compile_options(cuvslam_settings INTERFACE -march=${CUVSLAM_AARCH64_MARCH})
         elseif (${CMAKE_HOST_SYSTEM_PROCESSOR} MATCHES "x86_64|amd64")
             # For x86_64 we avoid -march=haswell to maintain compatibility with AMD --
             # using default to be generic.
