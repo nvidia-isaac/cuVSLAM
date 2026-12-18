@@ -142,27 +142,25 @@ cunls::LevenbergMarquardtMinimizerOptions CreateLMMinimizerOptions(const Multise
 constexpr float kPaddingCameraOffset = 1e7f;
 
 // cunls::ScaledLossFunctionBatch fixes its scale at construction, while the per-residual normalization here
-// follows the number of valid factors of each solve.
+// follows the number of valid factors of each solve, so SetScale() rebuilds it.
 class ScaledCauchyLoss : public cunls::LossFunctionBatch {
 public:
-  explicit ScaledCauchyLoss(float c) : loss_(1.f, c) {}
+  explicit ScaledCauchyLoss(float c) : loss_(1.f, c) { scaled_.emplace(loss_, 1.f); }
 
-  void SetScale(float scale) { scale_ = scale; }
+  // scaled_ refers to loss_, so a copy would refer to the original's loss.
+  ScaledCauchyLoss(const ScaledCauchyLoss&) = delete;
+  ScaledCauchyLoss& operator=(const ScaledCauchyLoss&) = delete;
 
-  bool Evaluate(float* s, float3* out, int num_losses, cudaStream_t stream) const override {
-    if (num_losses <= 0) {
-      return true;
-    }
-    if (!loss_.Evaluate(s, out, num_losses, stream)) {
-      return false;
-    }
-    cunls::ApplyScaling(scale_, out, num_losses, stream);
-    return true;
+  // scale must be positive (cunls::ScaledLossFunctionBatch throws std::invalid_argument otherwise).
+  void SetScale(float scale) { scaled_.emplace(loss_, scale); }
+
+  void Evaluate(float* s, float3* out, int num_losses, cudaStream_t stream) const override {
+    scaled_->Evaluate(s, out, num_losses, stream);
   }
 
 private:
   cunls::CauchyLossFunctionBatch loss_;
-  float scale_ = 1.f;
+  std::optional<cunls::ScaledLossFunctionBatch> scaled_;
 };
 
 // Which factor batches a solve has. The cached problem is rebuilt only when this changes.
@@ -207,7 +205,9 @@ struct MultisensorPoseEstimator::CachedProblem {
 
   std::optional<cunls::SE3StateBatch> prev_pose_state;
   std::optional<cunls::SE3BetweenFactorBatch> inertial;
-  std::optional<cunls::ScaledLossFunctionBatch<cunls::CauchyLossFunctionBatch>> inertial_loss;
+  // Declared before inertial_loss, which refers to it.
+  std::optional<cunls::CauchyLossFunctionBatch> inertial_cauchy;
+  std::optional<cunls::ScaledLossFunctionBatch> inertial_loss;
 };
 
 MultisensorPoseEstimator::MultisensorPoseEstimator(const camera::Rig& rig, const MultisensorSolverSettings& settings)
@@ -358,7 +358,8 @@ bool MultisensorPoseEstimator::solve(Isometry3T& rig_from_world, Matrix6T& stati
       cp.inertial.emplace(d_imu_delta_.ptr(), 1);
       cp.inertial->SetNumActiveFactors(1);
       // 6 = SE3 DOF, normalising the weight per-residual to match the other factor scaling.
-      cp.inertial_loss.emplace(fw.inertial / 6.0f, 1, fw.robust_inertial);
+      cp.inertial_cauchy.emplace(1.f, fw.robust_inertial);
+      cp.inertial_loss.emplace(*cp.inertial_cauchy, fw.inertial / 6.0f);
       cp.problem.AddFactorBatch(&*cp.inertial, &*cp.inertial_loss,
                                 std::vector<float*>{cp.prev_pose_state->StateDevicePtr(0), pose_ptr});
     }

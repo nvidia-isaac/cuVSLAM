@@ -213,7 +213,8 @@ TEST(PointToPlaneTest, MinimizerMovesPoseOntoPlane) {
                                                    evaluator.cam_from_rig());
   cunls::SE3PriorFactorBatch prior_factor(reinterpret_cast<const cunls::SE3Transform*>(d_prior.data()), 1);
   prior_factor.SetNumActiveFactors(1);
-  cunls::ScaledLossFunctionBatch<cunls::TrivialLossFunctionBatch> prior_loss(1e-4f);
+  cunls::TrivialLossFunctionBatch trivial_loss;
+  cunls::ScaledLossFunctionBatch prior_loss(trivial_loss, 1e-4f);
 
   cunls::SE3StateBatch states(d_state.data(), 1);
   states.SetNumActiveStates(1);
