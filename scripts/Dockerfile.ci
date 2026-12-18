@@ -10,8 +10,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN apt-get update && apt-get install -y --no-install-recommends gnupg \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+# 0 builds without the AWS CLI and needs no key. The key comes from a repository
+# variable, which GitHub does not pass to pull_request runs from forks.
+ARG INSTALL_AWS_CLI=1
 RUN --mount=type=secret,id=aws_cli_public_key \
-    test -s /run/secrets/aws_cli_public_key \
+    case "$INSTALL_AWS_CLI" in \
+      0) exit 0 ;; \
+      1) ;; \
+      *) echo "INSTALL_AWS_CLI must be 0 or 1 (got '$INSTALL_AWS_CLI')" >&2; exit 1 ;; \
+    esac \
+    && test -s /run/secrets/aws_cli_public_key \
     || { echo "AWS CLI public key required (set repository variable AWS_CLI_PUBLIC_KEY)" >&2; exit 1; } \
     && gpg --import /run/secrets/aws_cli_public_key \
     && arch="$(uname -m)" \
