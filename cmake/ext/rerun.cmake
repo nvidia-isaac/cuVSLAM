@@ -14,7 +14,7 @@
 
 include(FetchContent)
 
-set(RERUN_VERSION "0.33.1")
+set(RERUN_VERSION "0.46.0")
 
 # Configure Rerun options before fetching
 set(RERUN_DOWNLOAD_AND_BUILD_ARROW ON)
@@ -23,7 +23,7 @@ set(RERUN_ARROW_LINK_SHARED OFF)
 FetchContent_Declare(
     rerun_sdk
     URL https://github.com/rerun-io/rerun/releases/download/${RERUN_VERSION}/rerun_cpp_sdk.zip
-    URL_HASH SHA256=f7caf9ac607ca75e9e2e543e30b4752480efc1933b05972026acc0e7032a1071
+    URL_HASH SHA256=56c283493c08a2fd441e58cedbb129cb706e78bdfd71197ada9135ecd558a3ab
 )
 
 # Rerun automatically downloads and builds Arrow via download_and_build_arrow.cmake

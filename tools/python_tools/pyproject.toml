@@ -22,7 +22,7 @@ dependencies = [
     "pydantic",
     "pytransform3d>=3.8.0",
     "pyyaml",
-    "rerun-sdk",
+    "rerun-sdk>=0.23",
     "rosbags>=0.11.0",
 ]
 
