@@ -154,7 +154,33 @@ bool DoesEdexHaveImu(const std::string& data_folder) {
   return edex_file.read(edex_name) && !edex_file.imu_.imu_log_path_.empty();
 }
 
-bool TrackEdexApi2(const TestingSettings& settings, const cuvslam::Odometry::Config& cfg) {
+namespace {
+
+ParamValue Bool(const std::string& key, bool value) { return {key, value ? "true" : "false"}; }
+
+ParamValue String(const std::string& key, const std::string& value) { return {key, "\"" + value + "\""}; }
+
+}  // namespace
+
+std::vector<ParamValue> TestConfig::OdometryParams() const {
+  return {String("odometry.sof.multicam_mode", multicam_mode),
+          String("odometry.odometry_mode", odometry_mode),
+          Bool("odometry.use_gpu", use_gpu),
+          Bool("odometry.use_prediction", use_motion_model),
+          Bool("odometry.sof.box3_prefilter", use_denoising),
+          Bool("odometry.sof.rectified_stereo_camera", rectified_stereo_camera),
+          Bool("odometry.enable_observations_export", enable_observations_export),
+          Bool("odometry.enable_landmarks_export", enable_landmarks_export),
+          Bool("odometry.enable_final_landmarks_export", enable_final_landmarks_export)};
+}
+
+std::vector<ParamValue> TestConfig::SlamParams() const {
+  // odometry.sba.async keeps its default, true, so SLAM runs in the background too.
+  return {Bool("slam.use_gpu", use_gpu), Bool("slam.reproduce_mode", false),
+          Bool("slam.enable_reading_internals", enable_final_landmarks_export)};
+}
+
+bool TrackEdexApi2(const TestingSettings& settings, const TestConfig& cfg) {
   FrameId frame = 0;
   try {
     WarmUpGPU();
@@ -169,19 +195,12 @@ bool TrackEdexApi2(const TestingSettings& settings, const cuvslam::Odometry::Con
     VERIFY_TRACE(ret == ErrorCode::S_True, "Failed to start camera rig %s\n", ret.str());
 
     Rig rig = EdexRigToApiRig(edex_file, edex_rig.get());
-    Odometry tracker{rig, cfg};
-
-    Slam::Config slam_cfg;
-    slam_cfg.use_gpu = cfg.use_gpu;
-    slam_cfg.sync_mode = !cfg.async_sba;
-    // arbitraryly enable reading internals in some tests
-    slam_cfg.enable_reading_internals = cfg.enable_final_landmarks_export;
-    Slam slam{rig, tracker.GetPrimaryCameras(), slam_cfg};
+    Odometry tracker{rig, cfg.OdometryParams()};
+    Slam slam{rig, tracker.GetPrimaryCameras(), cfg.SlamParams()};
 
     edex_rig->registerIMUCallback([&](const imu::ImuMeasurement& measurement) {
       // Multisensor mode also needs IMU when the rig has one.
-      if (cfg.odometry_mode != Odometry::OdometryMode::Inertial &&
-          cfg.odometry_mode != Odometry::OdometryMode::Multisensor) {
+      if (cfg.odometry_mode != "inertial" && cfg.odometry_mode != "multisensor") {
         return;
       }
       cuvslam::ImuMeasurement imu_measurement;

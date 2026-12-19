@@ -42,11 +42,13 @@
 namespace {
 
 using cuvslam::Odometry;
+using cuvslam::ParamValue;
 using cuvslam::Rig;
 using cuvslam::Slam;
 using cuvslam::Tracker;
 using cuvslam::VprVocabularyBuilder;
 using Mode = Tracker::Mode;
+using Params = std::vector<ParamValue>;
 
 static_assert(std::is_same_v<decltype(std::declval<Tracker&>().GetOdometry()), const Odometry&>);
 static_assert(std::is_same_v<decltype(std::declval<Tracker&>().GetSlam()), Slam&>);
@@ -91,10 +93,8 @@ testing::AssertionResult RejectedWith(const Rig& rig, std::string_view field) {
 /// Checks that Mono turns the rig away naming camera 0's extrinsic, rather than for some unrelated
 /// calibration failure - the frustum graph check runs first and also throws std::invalid_argument.
 testing::AssertionResult MonoRejects(const Rig& rig) {
-  Odometry::Config cfg;
-  cfg.odometry_mode = Odometry::OdometryMode::Mono;
   try {
-    Tracker{rig, Mode::OdometryOnlyRealtime, cfg};
+    Tracker{rig, Mode::OdometryOnlyRealtime, {{"odometry.odometry_mode", "\"mono\""}}};
   } catch (const std::invalid_argument& e) {
     if (std::string_view{e.what()}.find("rig_from_camera") != std::string_view::npos) {
       return testing::AssertionSuccess();
@@ -104,20 +104,15 @@ testing::AssertionResult MonoRejects(const Rig& rig) {
   return testing::AssertionFailure() << "rig was accepted";
 }
 
-/// The configs an offline mode demands: bundler and SLAM in the calling thread, so the tests do not
-/// depend on background workers. Tracker checks these rather than setting them, so every offline
-/// test has to spell them out.
-struct OfflineConfig {
-  Odometry::Config odometry;
-  Slam::Config slam;
-};
+/// SLAM internals readable, for the trackers of these tests; an offline mode runs everything in the calling thread,
+/// so the tests do not depend on background workers.
+const Params kReadableSlam = {{"slam.enable_reading_internals", "true"}};
 
-OfflineConfig MakeOfflineConfig() {
-  OfflineConfig cfg;
-  cfg.odometry.async_sba = false;
-  cfg.slam.sync_mode = true;
-  cfg.slam.enable_reading_internals = true;
-  return cfg;
+/// A standalone Slam in the calling thread with readable internals, then `extra`.
+Params OfflineSlamParams(const Params& extra = {}) {
+  Params params = {{"slam.reproduce_mode", "true"}, {"slam.enable_reading_internals", "true"}};
+  params.insert(params.end(), extra.begin(), extra.end());
+  return params;
 }
 
 /// A small search grid; zero steps never finish building the localization probes.
@@ -170,16 +165,13 @@ TEST_F(TrackerTest, OdometryOnlyModeHasNoSlam) {
 }
 
 TEST_F(TrackerTest, GtAlignModeRequiresManualDispatch) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  cfg.slam.gt_align_mode = true;
-
-  EXPECT_THROW(Tracker(rig, Mode::OdometryWithSlamOffline, cfg.odometry, &cfg.slam), std::invalid_argument);
+  EXPECT_THROW(Tracker(rig, Mode::OdometryWithSlamOffline, {{"slam.gt_align_mode", "true"}}), std::invalid_argument);
 }
 
-// The mode says what runs and where; the configs have to say the same thing, and Tracker leaves them
-// alone rather than quietly rewriting them to fit. The realtime cases below only construct, so they
-// still do not depend on what the background threads do.
-TEST_F(TrackerTest, RealtimeModeAcceptsDefaultConfigs) {
+// The mode says what runs and where, and sets the parameters that say so; params may repeat them but not
+// contradict them. The realtime cases below only construct, so they still do not depend on what the background
+// threads do.
+TEST_F(TrackerTest, RealtimeModeAcceptsDefaults) {
   Tracker odometry_only{rig, Mode::OdometryOnlyRealtime};
   EXPECT_FALSE(odometry_only.IsSlamEnabled());
 
@@ -187,43 +179,43 @@ TEST_F(TrackerTest, RealtimeModeAcceptsDefaultConfigs) {
   EXPECT_TRUE(with_slam.IsSlamEnabled());
 }
 
-TEST_F(TrackerTest, ModeAndSbaSettingMustAgree) {
-  Odometry::Config realtime;  // async_sba defaults to true
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyOffline, realtime), std::invalid_argument);
-
-  Odometry::Config offline = MakeOfflineConfig().odometry;
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, offline), std::invalid_argument);
+/// The value of `key` among the parameters of `tracker`, or an empty string.
+std::string ValueOf(const Tracker& tracker, const std::string& key) {
+  for (const ParamValue& param : tracker.GetParams()) {
+    if (param.key == key) {
+      return param.value;
+    }
+  }
+  return {};
 }
 
-TEST_F(TrackerTest, ModeAndSlamSettingMustAgree) {
-  OfflineConfig cfg = MakeOfflineConfig();
-
-  Slam::Config async_slam = cfg.slam;
-  async_slam.sync_mode = false;
-  EXPECT_THROW(Tracker(rig, Mode::OdometryWithSlamOffline, cfg.odometry, &async_slam), std::invalid_argument);
-
-  // A realtime mode with no SLAM config takes Slam::GetDefaultConfig(), which is asynchronous and so
-  // agrees; a blocking one handed in explicitly does not.
-  Odometry::Config realtime;
-  EXPECT_THROW(Tracker(rig, Mode::OdometryWithSlamRealtime, realtime, &cfg.slam), std::invalid_argument);
+TEST_F(TrackerTest, ModeSetsAndChecksAsyncSba) {
+  EXPECT_EQ(ValueOf(Tracker(rig, Mode::OdometryOnlyOffline), "odometry.sba.async"), "false");
+  EXPECT_EQ(ValueOf(Tracker(rig, Mode::OdometryOnlyRealtime), "odometry.sba.async"), "true");
+  EXPECT_NO_THROW(Tracker(rig, Mode::OdometryOnlyOffline, {{"odometry.sba.async", "false"}}));
+  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyOffline, {{"odometry.sba.async", "true"}}), std::invalid_argument);
+  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, {{"odometry.sba.async", "false"}}), std::invalid_argument);
 }
 
-TEST_F(TrackerTest, RejectsSlamConfigInOdometryOnlyMode) {
-  OfflineConfig cfg = MakeOfflineConfig();
+TEST_F(TrackerTest, ModeSetsAndChecksSlamSyncMode) {
+  EXPECT_EQ(ValueOf(Tracker(rig, Mode::OdometryWithSlamOffline), "slam.reproduce_mode"), "true");
+  EXPECT_EQ(ValueOf(Tracker(rig, Mode::OdometryWithSlamRealtime), "slam.reproduce_mode"), "false");
+  EXPECT_THROW(Tracker(rig, Mode::OdometryWithSlamOffline, {{"slam.reproduce_mode", "false"}}), std::invalid_argument);
+  EXPECT_THROW(Tracker(rig, Mode::OdometryWithSlamRealtime, {{"slam.reproduce_mode", "true"}}), std::invalid_argument);
+}
 
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyOffline, cfg.odometry, &cfg.slam), std::invalid_argument);
-
-  Odometry::Config realtime;
-  Slam::Config slam;
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, realtime, &slam), std::invalid_argument);
+// One list of parameters can configure every mode: SLAM keys are skipped in the odometry-only ones.
+TEST_F(TrackerTest, OdometryOnlyModeSkipsSlamParams) {
+  Tracker tracker{
+      rig, Mode::OdometryOnlyOffline, {{"slam.max_pose_graph_nodes", "40"}, {"slam.reproduce_mode", "false"}}};
+  EXPECT_FALSE(tracker.IsSlamEnabled());
+  EXPECT_EQ(ValueOf(tracker, "slam.max_pose_graph_nodes"), "");
 }
 
 TEST_F(TrackerTest, MonoModeRequiresCameraZeroAtTheRigOrigin) {
   // Mono estimates camera 0's pose and reports its landmarks in camera 0's frame, so it can only treat camera 0 as
   // the rig. Any other mount silently turns and offsets every pose and landmark the tracker reports.
-  Odometry::Config cfg;
-  cfg.odometry_mode = Odometry::OdometryMode::Mono;
-  EXPECT_NO_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, cfg));
+  EXPECT_NO_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, {{"odometry.odometry_mode", "\"mono\""}}));
 
   Rig offset_camera{rig};
   offset_camera.cameras[0].rig_from_camera.translation = {0.5f, 0.f, 0.f};
@@ -239,12 +231,11 @@ TEST_F(TrackerTest, MonoModeRequiresCameraZeroAtTheRigOrigin) {
 TEST_F(TrackerTest, RgbdModeChecksDepthCameraId) {
   // The depth camera id has to name a camera of the rig: the default -1 means "not set", and an id
   // past the end of the rig would reach the frustum graph as a camera that does not exist.
-  Odometry::Config cfg;
-  cfg.odometry_mode = Odometry::OdometryMode::RGBD;
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, cfg), std::invalid_argument);
+  const ParamValue rgbd = {"odometry.odometry_mode", "\"rgbd\""};
+  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, {rgbd}), std::invalid_argument);
 
-  cfg.rgbd_settings.depth_camera_id = static_cast<int32_t>(rig.cameras.size());
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, cfg), std::invalid_argument);
+  const ParamValue past_the_end = {"odometry.rgbd_settings.depth_camera_id", std::to_string(rig.cameras.size())};
+  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, {rgbd, past_the_end}), std::invalid_argument);
 }
 
 TEST_F(TrackerTest, RejectsNonFiniteCalibration) {
@@ -285,8 +276,7 @@ TEST_F(TrackerTest, StandaloneSlamChecksTheWholeRig) {
 
 // Primary camera ids index fixed-size arrays inside SLAM, and only Tracker derives them from Odometry.
 TEST_F(TrackerTest, StandaloneSlamChecksPrimaryCameras) {
-  Slam::Config cpu;
-  cpu.use_gpu = false;
+  const Params cpu = {{"slam.use_gpu", "false"}};
   EXPECT_THROW(Slam(rig, {}, cpu), std::invalid_argument);
   EXPECT_THROW(Slam(rig, {2}, cpu), std::invalid_argument);
   EXPECT_THROW(Slam(rig, {255}, cpu), std::invalid_argument);
@@ -296,8 +286,7 @@ TEST_F(TrackerTest, StandaloneSlamChecksPrimaryCameras) {
 }
 
 TEST_F(TrackerTest, StandaloneSlamChecksCameraCount) {
-  Slam::Config cpu;
-  cpu.use_gpu = false;
+  const Params cpu = {{"slam.use_gpu", "false"}};
   Rig full;
   for (int32_t k = 0; k < 33; ++k) {
     full.cameras.push_back(rig.cameras[0]);
@@ -310,8 +299,7 @@ TEST_F(TrackerTest, StandaloneSlamChecksCameraCount) {
 }
 
 TEST_F(TrackerTest, TrackReturnsSlamPoseWhenEnabled) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  Tracker tracker{rig, Mode::OdometryWithSlamOffline, cfg.odometry, &cfg.slam};
+  Tracker tracker{rig, Mode::OdometryWithSlamOffline, kReadableSlam};
 
   EXPECT_TRUE(tracker.IsSlamEnabled());
   EXPECT_NO_THROW(tracker.GetSlam());
@@ -324,41 +312,53 @@ TEST_F(TrackerTest, TrackReturnsSlamPoseWhenEnabled) {
   EXPECT_NO_THROW(tracker.GetSlam().GetSlamMetrics(metrics));
 }
 
-// A SLAM mode must turn on the exports SLAM depends on, whatever the odometry config said. The
-// exports are the one thing Tracker overrides rather than checks: SLAM cannot run without them, so
-// there is no caller intent to preserve.
-TEST_F(TrackerTest, SlamConfigEnablesRequiredExports) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  cfg.odometry.enable_observations_export = false;
-  cfg.odometry.enable_landmarks_export = false;
+/// Parameters that turn off the exports SLAM needs.
+const Params kNoExports = {{"odometry.enable_observations_export", "false"},
+                           {"odometry.enable_landmarks_export", "false"}};
 
-  Tracker tracker{rig, Mode::OdometryWithSlamOffline, cfg.odometry, &cfg.slam};
+// A SLAM mode must turn on the exports SLAM depends on, whatever the params said: SLAM cannot run without them, so
+// there is no caller intent to preserve.
+TEST_F(TrackerTest, SlamModesEnableRequiredExports) {
+  Tracker tracker{rig, Mode::OdometryWithSlamOffline, kNoExports};
   tracker.Track(NextFrame());
 
   EXPECT_NO_THROW(tracker.GetOdometry().GetLastObservations(0));
   EXPECT_NO_THROW(tracker.GetOdometry().GetLastLandmarks());
-
-  // The caller's config is an input, not scratch space.
-  EXPECT_FALSE(cfg.odometry.enable_observations_export);
-  EXPECT_FALSE(cfg.odometry.enable_landmarks_export);
 }
 
-// Without SLAM the exports stay as configured, which is what makes the test above meaningful.
+// Without SLAM the exports stay as set, which is what makes the test above meaningful.
 TEST_F(TrackerTest, ExportsStayDisabledWithoutSlam) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  cfg.odometry.enable_observations_export = false;
-  cfg.odometry.enable_landmarks_export = false;
-
-  Tracker tracker{rig, Mode::OdometryOnlyOffline, cfg.odometry};
+  Tracker tracker{rig, Mode::OdometryOnlyOffline, kNoExports};
   tracker.Track(NextFrame());
 
   EXPECT_THROW(tracker.GetOdometry().GetLastObservations(0), std::invalid_argument);
   EXPECT_THROW(tracker.GetOdometry().GetLastLandmarks(), std::invalid_argument);
 }
 
+// Tracker sends odometry.* keys to its odometry and slam.* keys to its SLAM.
+TEST_F(TrackerTest, RoutesParamsByComponent) {
+  Tracker tracker{rig,
+                  Mode::OdometryWithSlamOffline,
+                  {{"slam.max_pose_graph_nodes", "40"}, {"odometry.sof.num_desired_tracks", "300"}}};
+  EXPECT_EQ(ValueOf(tracker, "slam.max_pose_graph_nodes"), "40");
+  EXPECT_EQ(ValueOf(tracker, "odometry.sof.num_desired_tracks"), "300");
+
+  tracker.SetParams({{"odometry.sof.num_desired_tracks", "200"}});
+  EXPECT_EQ(ValueOf(tracker, "odometry.sof.num_desired_tracks"), "200");
+  EXPECT_THROW(tracker.SetParams({{"slam.max_pose_graph_nodes", "10"}}), std::invalid_argument);  // set at start
+
+  Tracker odometry_only{rig, Mode::OdometryOnlyOffline, {{"slam.max_pose_graph_nodes", "40"}}};
+  try {
+    odometry_only.SetParams({{"odometry.sof.num_desired_tracks", "200"}, {"slam.max_pose_graph_nodes", "10"}});
+    ADD_FAILURE() << "a slam.* key was accepted without SLAM";
+  } catch (const std::invalid_argument& e) {
+    EXPECT_NE(std::string(e.what()).find("Applied before it: odometry.sof.num_desired_tracks"), std::string::npos)
+        << e.what();
+  }
+}
+
 TEST_F(TrackerTest, ExposesUnderlyingComponents) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  Tracker tracker{rig, Mode::OdometryWithSlamOffline, cfg.odometry, &cfg.slam};
+  Tracker tracker{rig, Mode::OdometryWithSlamOffline, kReadableSlam};
 
   EXPECT_FALSE(tracker.GetOdometry().GetPrimaryCameras().empty());
 
@@ -374,8 +374,7 @@ TEST_F(TrackerTest, ExposesUnderlyingComponents) {
 // to match against, so the tracker legitimately reports no pose from the second frame onwards; this
 // test is about the moved-to tracker still owning working components, not about tracking success.
 TEST_F(TrackerTest, MoveKeepsComponentsUsable) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  Tracker tracker{rig, Mode::OdometryWithSlamOffline, cfg.odometry, &cfg.slam};
+  Tracker tracker{rig, Mode::OdometryWithSlamOffline, kReadableSlam};
   tracker.Track(NextFrame());
 
   Tracker moved{std::move(tracker)};
@@ -386,23 +385,21 @@ TEST_F(TrackerTest, MoveKeepsComponentsUsable) {
   EXPECT_NO_THROW(moved.Track(NextFrame()));
 }
 
-// A null guess pose asks the map's place recognition for candidates, which needs use_vpr.
+// A null guess pose asks the map's place recognition for candidates, which needs slam.vpr_options.enabled.
 TEST_F(TrackerTest, LocalizeInMapWithoutGuessPoseNeedsVpr) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  Slam slam{rig, {0}, cfg.slam};
+  Slam slam{rig, {0}, OfflineSlamParams()};
 
   try {
     slam.LocalizeInMap("/nonexistent/map", 0, nullptr, NextFrame(), MakeLocalizationSettings(), nullptr, nullptr);
-    FAIL() << "LocalizeInMap without a guess pose was accepted without use_vpr";
+    FAIL() << "LocalizeInMap without a guess pose was accepted without slam.vpr_options.enabled";
   } catch (const std::invalid_argument& e) {
-    EXPECT_NE(std::string_view{e.what()}.find("use_vpr"), std::string_view::npos) << e.what();
+    EXPECT_NE(std::string_view{e.what()}.find("vpr_options.enabled"), std::string_view::npos) << e.what();
   }
 }
 
 // A guess pose needs no place recognition, so the call reaches the map and reports it missing.
 TEST_F(TrackerTest, LocalizeInMapWithGuessPoseReportsAMissingMap) {
-  OfflineConfig cfg = MakeOfflineConfig();
-  Slam slam{rig, {0}, cfg.slam};
+  Slam slam{rig, {0}, OfflineSlamParams()};
   const cuvslam::Pose guess;
   std::optional<std::string> error;
 
@@ -412,79 +409,67 @@ TEST_F(TrackerTest, LocalizeInMapWithGuessPoseReportsAMissingMap) {
                        error = std::string{result.error_message};
                      });
 
-  ASSERT_TRUE(error.has_value());  // sync_mode localizes before returning
+  ASSERT_TRUE(error.has_value());  // reproduce_mode localizes before returning
   EXPECT_NE(error->find("database"), std::string::npos) << *error;
 }
 
 TEST_F(TrackerTest, SlamRejectsVprVocabularySettingsWithoutUseVpr) {
-  Slam::Config path = MakeOfflineConfig().slam;
-  path.vpr_settings.vocabulary_path = "/nonexistent/test.vocabulary";
-  EXPECT_THROW(Slam(rig, {0}, path), std::invalid_argument);
-
-  Slam::Config min_keyframes = MakeOfflineConfig().slam;
-  min_keyframes.vpr_settings.vocabulary_min_keyframes = 3;
-  EXPECT_THROW(Slam(rig, {0}, min_keyframes), std::invalid_argument);
-
-  Slam::Config max_keyframes = MakeOfflineConfig().slam;
-  max_keyframes.vpr_settings.vocabulary_max_keyframes = 200;
-  EXPECT_THROW(Slam(rig, {0}, max_keyframes), std::invalid_argument);
+  EXPECT_THROW(
+      Slam(rig, {0}, OfflineSlamParams({{"slam.vpr_options.vocabulary_path", "\"/nonexistent/test.vocabulary\""}})),
+      std::invalid_argument);
+  EXPECT_THROW(Slam(rig, {0}, OfflineSlamParams({{"slam.vpr_options.min_training_keyframes", "3"}})),
+               std::invalid_argument);
+  EXPECT_THROW(Slam(rig, {0}, OfflineSlamParams({{"slam.vpr_options.max_training_keyframes", "200"}})),
+               std::invalid_argument);
 }
 
 // The engine does not exist, so each std::invalid_argument comes from a check that runs before it loads.
 TEST_F(TrackerTest, SlamRejectsOnlineFitSettingsBesideAVocabularyFile) {
   if (!cuvslam::IsCudaBuild()) {
-    GTEST_SKIP() << "use_vpr needs use_gpu, which needs a CUDA build";
+    GTEST_SKIP() << "slam.vpr_options.enabled needs slam.use_gpu, which needs a CUDA build";
   }
-  Slam::Config cfg = MakeOfflineConfig().slam;
-  cfg.use_vpr = true;
-  cfg.vpr_settings.model_path = "/nonexistent/anyloc.engine";
-  cfg.vpr_settings.vocabulary_path = "/nonexistent/test.vocabulary";
-  EXPECT_THROW(Slam(rig, {0}, cfg), std::runtime_error);
+  const Params vpr = OfflineSlamParams({{"slam.vpr_options.enabled", "true"},
+                                        {"slam.vpr_options.model_path", "\"/nonexistent/anyloc.engine\""},
+                                        {"slam.vpr_options.vocabulary_path", "\"/nonexistent/test.vocabulary\""}});
+  EXPECT_THROW(Slam(rig, {0}, vpr), std::runtime_error);
 
-  Slam::Config min_keyframes = cfg;
-  min_keyframes.vpr_settings.vocabulary_min_keyframes = 3;
+  Params min_keyframes = vpr;
+  min_keyframes.push_back({"slam.vpr_options.min_training_keyframes", "3"});
   EXPECT_THROW(Slam(rig, {0}, min_keyframes), std::invalid_argument);
 
-  Slam::Config max_keyframes = cfg;
-  max_keyframes.vpr_settings.vocabulary_max_keyframes = 200;
+  Params max_keyframes = vpr;
+  max_keyframes.push_back({"slam.vpr_options.max_training_keyframes", "200"});
   EXPECT_THROW(Slam(rig, {0}, max_keyframes), std::invalid_argument);
 }
 
 TEST_F(TrackerTest, SlamRejectsOnlineFitSettingsOutOfOrder) {
   if (!cuvslam::IsCudaBuild()) {
-    GTEST_SKIP() << "use_vpr needs use_gpu, which needs a CUDA build";
+    GTEST_SKIP() << "slam.vpr_options.enabled needs slam.use_gpu, which needs a CUDA build";
   }
-  Slam::Config cfg = MakeOfflineConfig().slam;
-  cfg.use_vpr = true;
-  cfg.vpr_settings.model_path = "/nonexistent/anyloc.engine";
+  const Params vpr = OfflineSlamParams(
+      {{"slam.vpr_options.enabled", "true"}, {"slam.vpr_options.model_path", "\"/nonexistent/anyloc.engine\""}});
 
-  Slam::Config min_keyframes = cfg;
-  min_keyframes.vpr_settings.vocabulary_min_keyframes = 0;
+  Params min_keyframes = vpr;
+  min_keyframes.push_back({"slam.vpr_options.min_training_keyframes", "0"});
   EXPECT_THROW(Slam(rig, {0}, min_keyframes), std::invalid_argument);
 
-  Slam::Config max_keyframes = cfg;
-  max_keyframes.vpr_settings.vocabulary_max_keyframes = cfg.vpr_settings.vocabulary_min_keyframes - 1;
+  Params max_keyframes = vpr;
+  max_keyframes.push_back({"slam.vpr_options.max_training_keyframes", "9"});  // the minimum is 10
   EXPECT_THROW(Slam(rig, {0}, max_keyframes), std::invalid_argument);
 }
 
 TEST_F(TrackerTest, VprVocabularyBuilderRejectsFitSettingsOutOfOrderBeforeLoadingAnEngine) {
-  Slam::VprSettings settings;
-  settings.model_path = "/nonexistent/anyloc.engine";
-
-  Slam::VprSettings min_images = settings;
-  min_images.vocabulary_min_keyframes = 0;
-  EXPECT_THROW(VprVocabularyBuilder{min_images}, std::invalid_argument);
-
-  Slam::VprSettings max_images = settings;
-  max_images.vocabulary_max_keyframes = settings.vocabulary_min_keyframes - 1;
-  EXPECT_THROW(VprVocabularyBuilder{max_images}, std::invalid_argument);
+  const ParamValue engine = {"slam.vpr_options.model_path", "\"/nonexistent/anyloc.engine\""};
+  EXPECT_THROW(VprVocabularyBuilder(Params{engine, {"slam.vpr_options.min_training_keyframes", "0"}}),
+               std::invalid_argument);
+  EXPECT_THROW(VprVocabularyBuilder(Params{engine, {"slam.vpr_options.max_training_keyframes", "9"}}),
+               std::invalid_argument);
 }
 
 // Also what a build without TensorRT reports.
 TEST_F(TrackerTest, VprVocabularyBuilderNeedsAnEngine) {
-  Slam::VprSettings settings;
-  settings.model_path = "/nonexistent/anyloc.engine";
-  EXPECT_THROW(VprVocabularyBuilder{settings}, std::runtime_error);
+  EXPECT_THROW(VprVocabularyBuilder(Params{{"slam.vpr_options.model_path", "\"/nonexistent/anyloc.engine\""}}),
+               std::runtime_error);
 }
 
 #ifdef USE_CUDA
@@ -494,9 +479,7 @@ TEST_F(TrackerTest, VprVocabularyBuilderRefusesANegativePitch) {
   if (engine == nullptr || !std::filesystem::is_regular_file(engine)) {
     GTEST_SKIP() << "no AnyLoc engine: set CUVSLAM_TEST_ANYLOC_ENGINE";
   }
-  Slam::VprSettings settings;
-  settings.model_path = engine;
-  VprVocabularyBuilder builder{settings};
+  VprVocabularyBuilder builder(Params{{"slam.vpr_options.model_path", "\"" + std::string(engine) + "\""}});
 
   constexpr int32_t kWidth = 32;
   constexpr int32_t kHeight = 16;
@@ -520,9 +503,8 @@ TEST(SlamDeathTest, CallbackThatOwnsItsSlamTerminates) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_EXIT(
       {
-        Slam::Config config;
-        config.sync_mode = false;
-        auto slam = std::make_shared<Slam>(MakeStereoRig(), std::vector<uint8_t>{0}, config);
+        // slam.reproduce_mode defaults to false: callbacks run on the SLAM thread
+        auto slam = std::make_shared<Slam>(MakeStereoRig(), std::vector<uint8_t>{0});
         std::promise<void> release;
         std::shared_future<void> released = release.get_future().share();
         Slam& session = *slam;
@@ -544,22 +526,17 @@ TEST_F(TrackerTest, UseGpuRequiresCudaBuild) {
   EXPECT_FALSE(cuvslam::IsCudaBuild());
   EXPECT_NO_THROW(Tracker(rig, Mode::OdometryWithSlamRealtime));  // use_gpu defaults to false
 
-  Odometry::Config odometry;
-  odometry.use_gpu = true;
-  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, odometry), std::invalid_argument);
-  Slam::Config slam;
-  slam.use_gpu = true;
-  EXPECT_THROW(Slam(rig, {0}, slam), std::invalid_argument);
+  EXPECT_THROW(Tracker(rig, Mode::OdometryOnlyRealtime, {{"odometry.use_gpu", "true"}}), std::invalid_argument);
+  EXPECT_THROW(Slam(rig, {0}, {{"slam.use_gpu", "true"}}), std::invalid_argument);
 }
 
 TEST_F(TrackerTest, RgbdModeRequiresCudaBuild) {
   // RGBDOdometry is only compiled under USE_CUDA, so the mode has to be reported as unavailable
   // rather than silently constructing a tracker that cannot run it.
-  Odometry::Config cfg;
-  cfg.odometry_mode = Odometry::OdometryMode::RGBD;
-  cfg.rgbd_settings.depth_camera_id = 0;
   try {
-    Tracker{rig, Mode::OdometryOnlyRealtime, cfg};
+    Tracker{rig,
+            Mode::OdometryOnlyRealtime,
+            {{"odometry.odometry_mode", "\"rgbd\""}, {"odometry.rgbd_settings.depth_camera_id", "0"}}};
     FAIL() << "RGBD mode was accepted by a build without CUDA";
   } catch (const std::invalid_argument& e) {
     EXPECT_NE(std::string_view{e.what()}.find("USE_CUDA"), std::string_view::npos) << e.what();
@@ -571,11 +548,10 @@ TEST_F(TrackerTest, RgbdModeRequiresCudaBuild) {
 TEST_F(TrackerTest, MultisensorModeRequiresCunlsBuild) {
   // MultisensorOdometry is only compiled under USE_CUNLS, so the mode has to name the build option
   // it needs rather than failing somewhere deeper in setup.
-  Odometry::Config cfg;
-  cfg.odometry_mode = Odometry::OdometryMode::Multisensor;
-  cfg.multisensor_settings.depth_camera_ids = {0};
   try {
-    Tracker{rig, Mode::OdometryOnlyRealtime, cfg};
+    Tracker{rig,
+            Mode::OdometryOnlyRealtime,
+            {{"odometry.odometry_mode", "\"multisensor\""}, {"odometry.multisensor_settings.depth_camera_ids", "[0]"}}};
     FAIL() << "Multisensor mode was accepted by a build without cuNLS";
   } catch (const std::invalid_argument& e) {
     EXPECT_NE(std::string_view{e.what()}.find("USE_CUNLS"), std::string_view::npos) << e.what();

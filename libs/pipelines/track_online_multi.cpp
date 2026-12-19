@@ -122,7 +122,7 @@ bool SolverSfMMulti::solveNextFrame(int64_t time_ns, const sof::FrameState& fram
     map_.add_keyframe(time_ns, {rig_from_w}, {},  // preintegration
                       obs_vector_, tr_landmarks);
     if (sba_service_) {
-      static_cast<SbaServiceBase*>(sba_service_.get())->trigger(solver_settings.sba);
+      static_cast<SbaServiceBase*>(sba_service_.get())->trigger();
     }
   } else {
     RERUN(logLandmarks, recent_landmarks_, rig_.camera_from_rig[0] * rig_from_w, *rig_.intrinsics[0],

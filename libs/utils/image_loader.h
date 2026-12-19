@@ -20,8 +20,26 @@
 #include <memory>
 
 #include "common/image_matrix.h"
+#include "params/field.h"
 
 namespace cuvslam::utils {
+
+// How the loaders read images. Process-wide: a tool sets them once, before it loads any image.
+struct ImageLoadOptions {
+  bool cache_uncompressed = false;   // cache decoded PNG images next to them
+  double depth_scale_factor = 1000;  // a 16-bit PNG depth value divided by this is meters
+};
+
+inline constexpr params::FieldInfo kImageLoadOptionsFields[] = {
+    params::Field<&ImageLoadOptions::cache_uncompressed>("cache_uncompressed")
+        .Doc("Cache decoded PNG images next to them."),
+    params::Field<&ImageLoadOptions::depth_scale_factor>("depth_scale_factor")
+        .Range(1e-6, 1e12)
+        .Doc("A 16-bit PNG depth value divided by this is meters."),
+};
+static_assert(params::FieldCount<ImageLoadOptions>() == std::size(kImageLoadOptionsFields));
+
+void SetImageLoadOptions(const ImageLoadOptions& options);
 
 class ImageLoaderT {
 public:

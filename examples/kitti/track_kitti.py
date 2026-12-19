@@ -83,12 +83,11 @@ for i in [0, 1]:
 cameras[1].rig_from_camera.translation[0] = -intrinsics[1][0][3] / intrinsics[1][0][0]
 
 # Initialize the cuvslam tracker
-odom_cfg = cuvslam.Odometry.Config(
-    async_sba=False,
-    enable_final_landmarks_export=True,
-    rectified_stereo_camera=True
-)
-tracker = cuvslam.Tracker(cuvslam.Rig(cameras), cuvslam.Tracker.Mode.OdometryOnlyOffline, odom_cfg)
+params = {
+    "odometry.enable_final_landmarks_export": True,
+    "odometry.sof.rectified_stereo_camera": True
+}
+tracker = cuvslam.Tracker(cuvslam.Rig(cameras), cuvslam.Tracker.Mode.OdometryOnlyOffline, params)
 
 # Get timestamps from times.txt file
 timestamps = [

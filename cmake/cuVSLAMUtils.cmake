@@ -205,7 +205,6 @@ function(setup_test_project)
         testing
         log
         common
-        gflags::gflags
         GTest::gtest
         jsoncpp::jsoncpp)
 

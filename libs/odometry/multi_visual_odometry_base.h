@@ -40,8 +40,8 @@ public:
   ~MultiVisualOdometryBase() override = default;
 
   bool track(const Sources& curr_sources, const DepthSources& depth_sources, sof::Images& curr_images,
-             const sof::Images& prev_images, const Sources& masks_sources, Isometry3T& delta, Matrix6T& static_info_exp,
-             const TrackPerFrameSettings& per_frame_setting) final;
+             const sof::Images& prev_images, const Sources& masks_sources, Isometry3T& delta,
+             Matrix6T& static_info_exp) final;
 
   void enable_stat(bool enable) final;
   const std::unique_ptr<VOFrameStat>& get_last_stat() const final;
@@ -53,7 +53,7 @@ protected:
   void reset();
   camera::Rig rig_;
   camera::FrustumIntersectionGraph fig_;
-  Settings settings_;
+  const Settings& settings_;  // live; owned by the caller
   // This is the internal prediction model.
   PosePredictionModel prediction_model_;
   map::UnifiedMap map_;

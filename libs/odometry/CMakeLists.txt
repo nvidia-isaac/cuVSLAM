@@ -23,8 +23,8 @@ set(HEADERS
     pose_prediction.h
     multi_visual_odometry.h
     multi_visual_odometry_base.h
+    settings_command_line.h
     svo_config.h
-    svo_config_gflags.h
     )
 
 set(SOURCES
@@ -34,6 +34,7 @@ set(SOURCES
     stereo_inertial_odometry.cpp
     multi_visual_odometry.cpp
     multi_visual_odometry_base.cpp
+    settings_command_line.cpp
     )
 
 
@@ -43,6 +44,7 @@ set(LIBS
     cuvslam_math
     imu
     map
+    params
     pipelines
     profiler
     sof

@@ -16,14 +16,16 @@
  */
 
 #include <iostream>
+#include <optional>
+#include <string>
 
 #include "ceres/ceres.h"
 #include "ceres/loss_function.h"
 #include "ceres/rotation.h"
-#include "gflags/gflags.h"
 #include "opencv2/core.hpp"
 #include "opencv2/imgcodecs.hpp"
 #include "opencv2/imgproc.hpp"
+#include "params/command_line.h"
 
 #include "common/environment.h"
 #include "common/include_json.h"
@@ -32,14 +34,39 @@
 
 using namespace cuvslam;
 
-DEFINE_string(edex_filename, "", "Path to edex file.");
-DEFINE_string(output_folder, "/tmp/", "Path to output folder.");
-DEFINE_double(visualization_boundary, 50, "The radius of the surrounding to visualize in meters.");
-DEFINE_bool(visualize_ba, false, "Visualize the bundle adjustment from top-down and side-view.");
-DEFINE_bool(visualize_frames, false, "Visualize every frame in the bundle adjustment.");
-DEFINE_bool(optimize_intrinsics, true, "Optimize for intrinsics.");
-DEFINE_bool(output_progress_to_stdout, false, "Output progress of Ceres to stdout.");
-DEFINE_int32(max_iterations, 50, "Maximum number of iterations for bundle adjustment.");
+namespace {
+
+struct Options {
+  std::string edex_filename;
+  std::string output_folder = "/tmp/";
+  double visualization_boundary = 50;
+  bool visualize_ba = false;
+  bool visualize_frames = false;
+  bool optimize_intrinsics = true;
+  bool output_progress_to_stdout = false;
+  int32_t max_iterations = 50;
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::edex_filename>("edex_filename").Doc("Path to edex file."),
+    cuvslam::params::Field<&Options::output_folder>("output_folder").Doc("Path to output folder."),
+    cuvslam::params::Field<&Options::visualization_boundary>("visualization_boundary")
+        .Doc("The radius of the surrounding to visualize in meters."),
+    cuvslam::params::Field<&Options::visualize_ba>("visualize_ba")
+        .Doc("Visualize the bundle adjustment from top-down and side-view."),
+    cuvslam::params::Field<&Options::visualize_frames>("visualize_frames")
+        .Doc("Visualize every frame in the bundle adjustment."),
+    cuvslam::params::Field<&Options::optimize_intrinsics>("optimize_intrinsics").Doc("Optimize for intrinsics."),
+    cuvslam::params::Field<&Options::output_progress_to_stdout>("output_progress_to_stdout")
+        .Doc("Output progress of Ceres to stdout."),
+    cuvslam::params::Field<&Options::max_iterations>("max_iterations")
+        .Doc("Maximum number of iterations for bundle adjustment."),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
 
 static constexpr double kEPS = 1e-4;
 
@@ -288,11 +315,14 @@ private:
 };
 
 int main(int argc, char** argv) {
-  gflags::ParseCommandLineFlags(&argc, &argv, /*remove flags = */ true);
+  if (const std::optional<int> exit_code = cuvslam::params::ParseCommandLine(
+          argc, argv, "Usage: edex_refinement --edex_filename FILE [options]", kOptionsFields, &g_options)) {
+    return *exit_code;
+  }
   Trace::SetVerbosity(Trace::Verbosity::Debug);
 
   cuvslam::edex::EdexFile edex_file;
-  edex_file.read(FLAGS_edex_filename);
+  edex_file.read(g_options.edex_filename);
   ceres::Problem problem;
 
   // Initialize a new map for 3D points since Ceres uses double precision.
@@ -337,8 +367,9 @@ int main(int argc, char** argv) {
   ceres::Solver::Options options;
 
   std::vector<std::unique_ptr<CameraCallback>> camera_callbacks;
-  SystemCallback system_callback(FLAGS_visualization_boundary, &var_fx, &var_fy, &var_cx, &var_cy, FLAGS_output_folder);
-  if (FLAGS_visualize_ba) {
+  SystemCallback system_callback(g_options.visualization_boundary, &var_fx, &var_fy, &var_cx, &var_cy,
+                                 g_options.output_folder);
+  if (g_options.visualize_ba) {
     for (const auto& point : var_points) {
       system_callback.addPoint(&point.second);
     }
@@ -354,7 +385,7 @@ int main(int argc, char** argv) {
 
     camera_callbacks.emplace_back(std::make_unique<CameraCallback>(
         frame_id, &var_pose_angleaxis[frame_id], &var_pose_translations[frame_id], image_width, image_height, &var_fx,
-        &var_fy, &var_cx, &var_cy, FLAGS_output_folder));
+        &var_fy, &var_cx, &var_cy, g_options.output_folder));
 
     for (const auto& observation : observations) {
       const double u = observation.second[0];
@@ -373,7 +404,7 @@ int main(int argc, char** argv) {
       camera_callbacks.back()->addPoint(&var_points[observation.first], std::make_pair(u, v));
     }
 
-    if (FLAGS_visualize_frames) {
+    if (g_options.visualize_frames) {
       options.callbacks.push_back(camera_callbacks.back().get());
     }
   }
@@ -386,18 +417,18 @@ int main(int argc, char** argv) {
   // same as the input.
   problem.SetParameterBlockConstant(var_pose_angleaxis[0].data());
   problem.SetParameterBlockConstant(var_pose_translations[0].data());
-  if (!FLAGS_optimize_intrinsics) {
+  if (!g_options.optimize_intrinsics) {
     problem.SetParameterBlockConstant(&var_fx);
     problem.SetParameterBlockConstant(&var_fy);
     problem.SetParameterBlockConstant(&var_cx);
     problem.SetParameterBlockConstant(&var_cy);
   }
 
-  options.minimizer_progress_to_stdout = FLAGS_output_progress_to_stdout;
-  if (FLAGS_visualize_frames || FLAGS_visualize_ba) {
+  options.minimizer_progress_to_stdout = g_options.output_progress_to_stdout;
+  if (g_options.visualize_frames || g_options.visualize_ba) {
     options.update_state_every_iteration = true;
   }
-  options.max_num_iterations = FLAGS_max_iterations;
+  options.max_num_iterations = g_options.max_iterations;
 
   ceres::Solver::Summary summary;
   std::cout << "Starting solve..." << std::endl;
@@ -411,7 +442,7 @@ int main(int argc, char** argv) {
   std::cout << "Intrinsics estimate - fx: " << var_fx << " fy: " << var_fy << " cx: " << var_cx << " cy: " << var_cy
             << std::endl;
 
-  std::string edex_filename = FLAGS_output_folder + "/refined.edex";
+  std::string edex_filename = g_options.output_folder + "/refined.edex";
   std::cout << "Writing new edex file to " << edex_filename << std::endl;
 
   // Set intrinsics to the estimated values.

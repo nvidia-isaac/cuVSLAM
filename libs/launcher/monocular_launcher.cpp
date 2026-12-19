@@ -19,8 +19,7 @@
 
 namespace cuvslam::launcher {
 
-MonocularLauncher::MonocularLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings)
-    : BaseLauncher(cameraRig, svo_settings) {
+MonocularLauncher::MonocularLauncher(ICameraRig& cameraRig, const Setup& setup) : BaseLauncher(cameraRig, setup) {
   TraceMessage("Mono launcher is selected");
   slam_cameras_ = {0};
 }
@@ -34,9 +33,8 @@ void MonocularLauncher::SetupTracker(const odom::Settings& svo_settings, bool us
   tracker->enable_stat(true);
 }
 
-bool MonocularLauncher::launch_vo(Isometry3T& delta, Matrix6T& pose_info,
-                                  const odom::TrackPerFrameSettings& per_frame) {
-  return tracker->track(curr_sources, {}, curr_image_ptrs, prev_image_ptrs, masks_sources, delta, pose_info, per_frame);
+bool MonocularLauncher::launch_vo(Isometry3T& delta, Matrix6T& pose_info) {
+  return tracker->track(curr_sources, {}, curr_image_ptrs, prev_image_ptrs, masks_sources, delta, pose_info);
 }
 
 const odom::IVisualOdometry::VOFrameStat& MonocularLauncher::last_vo_stat() { return *tracker->get_last_stat(); }

@@ -213,18 +213,15 @@ def main() -> None:
     rig = get_rs_multi_rig(camera_params)
 
     # Initialize tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        rectified_stereo_camera=True
-    )
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.sof.rectified_stereo_camera": True
+    }
     if USE_MULTISENSOR_MODE:
         # No depth ids are needed because this rig contains overlapping stereo pairs.
-        odom_cfg.odometry_mode = vslam.Odometry.OdometryMode.Multisensor
-        odom_cfg.multisensor_settings = vslam.Odometry.MultisensorSettings(
-            depth_camera_ids=[]
-        )
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+        params["odometry.odometry_mode"] = "multisensor"
+        params["odometry.multisensor_settings.depth_camera_ids"] = []
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
     # Configure all devices
     configure_all_devices(pipelines, configs)

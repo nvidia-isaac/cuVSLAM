@@ -17,8 +17,9 @@
 
 #include <chrono>
 #include <iostream>
-
-#include "gflags/gflags.h"
+#include <optional>
+#include <stdexcept>
+#include <string>
 
 #include "camera_rig_edex/blackout_oscillator_filter.h"
 #include "camera_rig_edex/repeated_camera_rig_edex.h"
@@ -30,28 +31,119 @@
 #include "common/rerun.h"
 #include "edex/edex.h"
 #include "launcher/launcher_create.h"
+#include "launcher/launcher_options.h"
 #include "log/log.h"
 #include "odometry/svo_config.h"
-#include "odometry/svo_config_gflags.h"
-#include "sba/sba_config_gflags.h"
-#include "sof/sof_config_gflags.h"
+#include "params/command_line.h"
+#include "utils/image_loader.h"
 #include "visualizer/visualizer.hpp"
 
-DEFINE_string(logger_filename, "", "Log filename");
-DEFINE_string(edex, "", "Path to folder with edex_file");
-DEFINE_string(edex_filename, "stereo.edex", "Edex filename");
-DEFINE_string(output_edex, "", "Path to output edex file. If empty, no output edex is stored.");
-DEFINE_string(output_poses, "", "Path to output poses file (KITTI format). If empty, no poses are stored.");
-DEFINE_string(gt_file, "", "Path to ground truth poses file (KITTI format). If empty, no GT comparison.");
-DEFINE_int32(camera_id, 0, "camera_id");
-DEFINE_bool(verbose, true, "Enable verbosity");
-DEFINE_bool(use_slam, false, "use slam");
-DEFINE_bool(filter_tracks, true, "Filter 2D tracks");
-DEFINE_bool(use_seq_path, true, "Search for edex file inside CUVSLAM_DATASETS path");
-DEFINE_int32(sequence_num_repeats, 1, "How many times repeat the sequence");
-DEFINE_string(repeat_type, "", "Type of repeating the sequence: '', 'Repeat' or 'Shuttle' ");
-DEFINE_int32(blackout_oscillator, 0, "Do blackout each [blackout_oscillator] frame");
-DEFINE_int32(blackout_oscillator_duration, 10, "Number of blackouted frames in each series");
+namespace {
+
+using cuvslam::params::Field;
+
+// The options of this tool. The odometry and SLAM parameters come from --set and --profile, see --help-params.
+struct Options {
+  std::string logger_filename;
+  std::string edex;
+  std::string edex_filename = "stereo.edex";
+  std::string output_edex;
+  std::string output_poses;
+  std::string gt_file;
+  int32_t camera_id = 0;
+  bool verbose = true;
+  bool use_slam = false;
+  bool filter_tracks = true;
+  bool use_seq_path = true;
+  int32_t sequence_num_repeats = 1;
+  std::string repeat_type;
+  int32_t blackout_oscillator = 0;
+  int32_t blackout_oscillator_duration = 10;
+  // the image area to use, which the public API takes from the rig's cameras
+  int32_t border_top = 0;
+  int32_t border_bottom = 0;
+  int32_t border_left = 0;
+  int32_t border_right = 0;
+  std::string sba_mode = "auto";
+  cuvslam::launcher::Options launcher;
+  cuvslam::utils::ImageLoadOptions image_loading;
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    Field<&Options::logger_filename>("logger_filename").Doc("Log filename"),
+    Field<&Options::edex>("edex").Doc("Path to folder with edex_file"),
+    Field<&Options::edex_filename>("edex_filename").Doc("Edex filename"),
+    Field<&Options::output_edex>("output_edex").Doc("Path to output edex file. If empty, no output edex is stored."),
+    Field<&Options::output_poses>("output_poses")
+        .Doc("Path to output poses file (KITTI format). If empty, no poses are stored."),
+    Field<&Options::gt_file>("gt_file").Doc(
+        "Path to ground truth poses file (KITTI format). If empty, no GT comparison."),
+    Field<&Options::camera_id>("camera_id").Doc("camera_id"),
+    Field<&Options::verbose>("verbose").Doc("Enable verbosity"),
+    Field<&Options::use_slam>("use_slam").Doc("use slam"),
+    Field<&Options::filter_tracks>("filter_tracks").Doc("Filter 2D tracks"),
+    Field<&Options::use_seq_path>("use_seq_path").Doc("Search for edex file inside CUVSLAM_DATASETS path"),
+    Field<&Options::sequence_num_repeats>("sequence_num_repeats").Doc("How many times repeat the sequence"),
+    Field<&Options::repeat_type>("repeat_type").Doc("Type of repeating the sequence: '', 'Repeat' or 'Shuttle'"),
+    Field<&Options::blackout_oscillator>("blackout_oscillator").Doc("Do blackout each [blackout_oscillator] frame"),
+    Field<&Options::blackout_oscillator_duration>("blackout_oscillator_duration")
+        .Doc("Number of blackouted frames in each series"),
+    Field<&Options::border_top>("border_top").Doc("Top border to ignore in pixels"),
+    Field<&Options::border_bottom>("border_bottom").Doc("Bottom border to ignore in pixels"),
+    Field<&Options::border_left>("border_left").Doc("Left border to ignore in pixels"),
+    Field<&Options::border_right>("border_right").Doc("Right border to ignore in pixels"),
+    Field<&Options::sba_mode>("sba_mode")
+        .Doc("SBA mode: auto (from odometry.odometry_mode and odometry.use_gpu), none, cpu, gpu, imu or imugpu"),
+    cuvslam::params::Group<&Options::launcher>("", cuvslam::launcher::kOptionsFields),
+    cuvslam::params::Group<&Options::image_loading>("", cuvslam::utils::kImageLoadOptionsFields),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+constexpr char kUsage[] =
+    "Usage: tracker --edex FOLDER [--edex_filename FILE] [options] [--set KEY=VALUE]... [--profile FILE]...\n\n"
+    "Tracks an EDEX recording with the internal launcher. Unlike the public API, this tool defaults to "
+    "odometry.sof.multicam_mode=moderate, odometry.sba.async=false and slam.reproduce_mode=true; --set changes them. "
+    "For "
+    "example --set odometry.odometry_mode=inertial.";
+
+bool ParseSbaMode(const std::string& text, cuvslam::sba::Mode* mode) {
+  using cuvslam::sba::Mode;
+  if (text == "cpu") {
+    *mode = Mode::OriginalCPU;
+  } else if (text == "gpu") {
+    *mode = Mode::OriginalGPU;
+  } else if (text == "imu") {
+    *mode = Mode::InertialCPU;
+  } else if (text == "imugpu") {
+    *mode = Mode::InertialGPU;
+  } else if (text == "none") {
+    *mode = Mode::Disabled;
+  } else {
+    return false;
+  }
+  *mode = cuvslam::sba::SupportedMode(*mode);
+  return true;
+}
+
+// Sets the values that the public API takes from the rig or derives from other parameters.
+bool ApplyOptions(const Options& options, cuvslam::odom::Settings& settings) {
+  cuvslam::sof::Settings& sof = settings.sof_settings;
+  sof.border_top = options.border_top;
+  sof.border_bottom = options.border_bottom;
+  sof.border_left = options.border_left;
+  sof.border_right = options.border_right;
+  settings.verbose = options.verbose;
+  if (options.sba_mode == "auto") {
+    settings.sba_settings.mode =
+        cuvslam::sba::SelectMode(settings.odometry_mode == cuvslam::odom::OdometryMode::Inertial, settings.use_gpu);
+    return true;
+  }
+  return ParseSbaMode(options.sba_mode, &settings.sba_settings.mode);
+}
+
+Options g_options;
+
+}  // namespace
 
 using namespace cuvslam;
 using namespace Json;
@@ -61,22 +153,35 @@ int main(int argC, char** ppArgV) {
   std::cout << "Welcome to nVidia cuVSLAM tracker.\n\n";
   Trace::SetVerbosity(Trace::Verbosity::Debug);
   std::vector<char*> all_args(ppArgV, ppArgV + argC);
-  const std::string usage{"Usage: -edex <edex_folder> -edex_filename <edex_file>\n"};
-  gflags::SetUsageMessage(usage);
-  gflags::ParseCommandLineFlags(&argC, &ppArgV, /*remove flags = */ true);
-  if (argC != 1) {
-    std::cout << "This tools doesn't expect command line arguments, only flags listed with --help" << std::endl
-              << "If you see this message, please check your command line." << std::endl;
+
+  // The launcher reads the setup for the whole run, so it lives as long as main.
+  launcher::Setup setup;
+  setup.odometry.sof_settings.multicam_mode = camera::MulticameraMode::Moderate;
+  setup.odometry.sba_settings.async = false;
+  setup.slam.reproduce_mode = true;
+  params::CommandLine command_line;
+  if (const std::optional<int> exit_code = params::ParseCommandLine(argC, ppArgV, kUsage, kOptionsFields, &g_options,
+                                                                    &command_line, launcher::ParamHelp)) {
+    return *exit_code;
+  }
+  if (!command_line.arguments.empty()) {
+    std::cout << "Unexpected argument: " << command_line.arguments.front() << "\n" << kUsage << std::endl;
     return EXIT_FAILURE;
   }
-
-  odom::Settings svo_settings;
-  odom::ParseSettings(svo_settings.kf_settings);
-  if (!sba::ParseSettings(svo_settings.sba_settings)) {
+  std::string params_error;
+  if (!params::ApplyCommandLine(
+          launcher::ParamIndex(), command_line,
+          {{odom::kSettingsFields, &setup.odometry}, {slam::kAsyncSlamOptionsFields, &setup.slam}}, &params_error)) {
+    std::cout << params_error << std::endl;
+    return EXIT_FAILURE;
+  }
+  setup.options = g_options.launcher;
+  utils::SetImageLoadOptions(g_options.image_loading);
+  odom::Settings& svo_settings = setup.odometry;
+  if (!ApplyOptions(g_options, svo_settings)) {
     std::cout << "Wrong SBA settings" << std::endl;
     return 0;
   }
-  sof::ParseSettings(svo_settings.sof_settings);
 
   // check environment
   std::string sequence_folder = Environment::GetVar(Environment::CUVSLAM_DATASETS);
@@ -87,29 +192,29 @@ int main(int argC, char** ppArgV) {
     return 0;
   }
 
-  if (FLAGS_edex.empty()) {
+  if (g_options.edex.empty()) {
     std::cout << "Please provide path to folder with edex file with --edex option" << std::endl;
     return 0;
   }
 
-  std::string edex_dir = FLAGS_edex;
+  std::string edex_dir = g_options.edex;
   if (!IsPathEndWithSlash(edex_dir)) {
     edex_dir += '/';
   }
-  if (FLAGS_use_seq_path) {
+  if (g_options.use_seq_path) {
     edex_dir = sequence_folder + edex_dir;
   }
-  const std::string edex_filename = FLAGS_edex_filename;
+  const std::string edex_filename = g_options.edex_filename;
   const std::string out_edex_filename = "out_" + edex_filename;
   std::string full_filename = edex_dir + edex_filename;
 
-  if (!FLAGS_logger_filename.empty() && FLAGS_use_seq_path)
-    FLAGS_logger_filename = sequence_folder + FLAGS_logger_filename;
+  if (!g_options.logger_filename.empty() && g_options.use_seq_path)
+    g_options.logger_filename = sequence_folder + g_options.logger_filename;
 
-  if (!FLAGS_logger_filename.empty()) {
+  if (!g_options.logger_filename.empty()) {
 #ifdef CUVSLAM_LOG_ENABLE
-    std::cout << "Create spd logger: " << FLAGS_logger_filename << std::endl;
-    auto logger = log::CreateSpdlogLogger(FLAGS_logger_filename.c_str());
+    std::cout << "Create spd logger: " << g_options.logger_filename << std::endl;
+    auto logger = log::CreateSpdlogLogger(g_options.logger_filename.c_str());
     log::SetLogger(logger);
 #else  // !CUVSLAM_LOG_ENABLE
     std::cout << "No CUVSLAM_LOG_ENABLE definition. Flag -logger_filename will be ignored " << std::endl;
@@ -130,7 +235,7 @@ int main(int argC, char** ppArgV) {
 
   ErrorCode err;
 
-  std::cout << "Start tracking " << full_filename << " with camera " << FLAGS_camera_id << std::endl;
+  std::cout << "Start tracking " << full_filename << " with camera " << g_options.camera_id << std::endl;
 
   edex::EdexFile f;
   if (!f.read(full_filename)) {
@@ -139,22 +244,22 @@ int main(int argC, char** ppArgV) {
   }
 
   std::unique_ptr<ICameraRig> rig;
-  if (FLAGS_repeat_type == "Shuttle") {
+  if (g_options.repeat_type == "Shuttle") {
     rig = std::make_unique<camera_rig_edex::ShuttleCameraRigEdex>(
-        std::make_unique<camera_rig_edex::CameraRigEdex>(full_filename), FLAGS_sequence_num_repeats);
-  } else if (FLAGS_repeat_type == "Repeat") {
+        std::make_unique<camera_rig_edex::CameraRigEdex>(full_filename), g_options.sequence_num_repeats);
+  } else if (g_options.repeat_type == "Repeat") {
     rig = std::make_unique<camera_rig_edex::RepeatedCameraRigEdex>(
-        std::make_unique<camera_rig_edex::CameraRigEdex>(full_filename), FLAGS_sequence_num_repeats);
+        std::make_unique<camera_rig_edex::CameraRigEdex>(full_filename), g_options.sequence_num_repeats);
   } else {
     rig = std::make_unique<camera_rig_edex::CameraRigEdex>(full_filename);
   }
 
   // black oscillator
-  if (FLAGS_blackout_oscillator != 0) {
-    std::cout << "Assign Blackout Oscilator Filter. Period=" << FLAGS_blackout_oscillator << ", duration "
-              << FLAGS_blackout_oscillator_duration << std::endl;
+  if (g_options.blackout_oscillator != 0) {
+    std::cout << "Assign Blackout Oscilator Filter. Period=" << g_options.blackout_oscillator << ", duration "
+              << g_options.blackout_oscillator_duration << std::endl;
     std::unique_ptr<ICameraRig> filter = std::make_unique<camera_rig_edex::BlackoutOscillatorFilter>(
-        std::move(rig), FLAGS_blackout_oscillator, FLAGS_blackout_oscillator_duration);
+        std::move(rig), g_options.blackout_oscillator, g_options.blackout_oscillator_duration);
     rig = std::move(filter);
   }
 
@@ -167,20 +272,18 @@ int main(int argC, char** ppArgV) {
 
   svo_settings.imu_calibration = imu::ImuCalibration(rig_from_imu, gyroscope_noise_density, gyroscope_random_walk,
                                                      accelerometer_noise_density, accelerometer_random_walk, frequency);
-  svo_settings.verbose = FLAGS_verbose;
+  std::unique_ptr<launcher::BaseLauncher> launcher = launcher::CreateLauncher(*rig, setup);
 
-  std::unique_ptr<launcher::BaseLauncher> launcher = launcher::CreateLauncher(*rig, svo_settings);
-
-  if (!FLAGS_gt_file.empty()) {
+  if (!g_options.gt_file.empty()) {
     Isometry3TVector poses_gt;
-    if (edex::loadPoses(FLAGS_gt_file, poses_gt)) {
+    if (edex::loadPoses(g_options.gt_file, poses_gt)) {
       launcher->updateGTPoses(poses_gt);
     } else {
-      std::cout << "Warning: Could not load ground truth poses from " << FLAGS_gt_file << std::endl;
+      std::cout << "Warning: Could not load ground truth poses from " << g_options.gt_file << std::endl;
     }
   }
 
-  if (FLAGS_use_slam) {
+  if (g_options.use_slam) {
     launcher->SetupSlam();
   }
 
@@ -253,7 +356,7 @@ int main(int argC, char** ppArgV) {
   }
 
   // write poses to KITTI format file
-  const std::string poses_file = FLAGS_output_poses;
+  const std::string poses_file = g_options.output_poses;
   if (!poses_file.empty()) {
     const auto& camera_map = launcher->cameraMap();
     Isometry3TVector poses_result;
@@ -269,7 +372,7 @@ int main(int argC, char** ppArgV) {
   }
 
   // save result
-  const std::string output_edex = FLAGS_output_edex;
+  const std::string output_edex = g_options.output_edex;
   if (output_edex.empty()) {
     std::cout << "Tip: You can set the `-output_edex` argument to store the result." << std::endl;
     RERUN(cuvslam::shutdownVisualizer);
@@ -278,7 +381,7 @@ int main(int argC, char** ppArgV) {
 
   std::cout << "Start saving result to " << output_edex << std::endl;
 
-  if (!launcher->saveResultToEdex(output_edex, rig->getIntrinsic(0), FLAGS_filter_tracks,
+  if (!launcher->saveResultToEdex(output_edex, rig->getIntrinsic(0), g_options.filter_tracks,
                                   edex::RotationStyle::RotationMatrix)) {
     std::cout << "Can't save result." << std::endl;
     RERUN(cuvslam::shutdownVisualizer);

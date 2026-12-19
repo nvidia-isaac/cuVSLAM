@@ -32,9 +32,9 @@ setup_staticlib_project(
         LIBRARIES
             common
             cnpy::cnpy
-            gflags::gflags
             jpeg::jpeg
             jsoncpp::jsoncpp
+            params
             PNG::PNG
 )
 

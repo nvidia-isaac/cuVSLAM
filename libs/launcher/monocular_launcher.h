@@ -25,11 +25,11 @@ namespace cuvslam::launcher {
 
 class MonocularLauncher : public BaseLauncher {
 public:
-  MonocularLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings);
+  MonocularLauncher(ICameraRig& cameraRig, const Setup& setup);
 
 protected:
   void SetupTracker(const odom::Settings& svo_settings, bool use_gpu) override;
-  bool launch_vo(Isometry3T& delta, Matrix6T& pose_info, const odom::TrackPerFrameSettings& per_frame) override;
+  bool launch_vo(Isometry3T& delta, Matrix6T& pose_info) override;
   const odom::IVisualOdometry::VOFrameStat& last_vo_stat() override;
 
   std::unique_ptr<odom::MonoVisualOdometry> tracker;

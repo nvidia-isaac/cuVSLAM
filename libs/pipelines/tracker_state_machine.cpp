@@ -30,17 +30,25 @@ void StateMachine::reset() {
   state_ = State::Uninitialized;
 }
 
-bool StateMachine::ready_to_init(int64_t ts_ns, const StateMachineSettings& s) const {
-  if (keyframe_timeline_.size() < s.min_num_kf_for_gravity) {
+bool StateMachine::ready_to_init(int64_t ts_ns, size_t min_num_kf_for_gravity, int64_t min_time_period_ns) const {
+  // Gravity needs a keyframe, even with min_num_kf_for_gravity 0.
+  if (keyframe_timeline_.empty() || keyframe_timeline_.size() < min_num_kf_for_gravity) {
     return false;
   }
-  if (ts_ns - keyframe_timeline_.front() < s.min_time_period_ns) {
+  if (ts_ns - keyframe_timeline_.front() < min_time_period_ns) {
     return false;
   }
   return true;
 }
 
 StateMachine::State StateMachine::on_event(Event e, int64_t ts_ns, bool is_keyframe, const StateMachineSettings& s) {
+  // The settings are dynamic: read each once per call.
+  const int64_t max_integration_time_ns = s.max_integration_time_ns.Get();
+  const size_t min_num_kf_for_gravity = s.min_num_kf_for_gravity.Get();
+  const int64_t min_time_period_ns = s.min_time_period_ns.Get();
+  const int64_t max_time_period_ns = s.max_time_period_ns.Get();
+  const int64_t gravity_update_period_ns = s.gravity_update_period_ns.Get();
+
   switch (e) {
     case Event::Reset:
       reset();
@@ -62,7 +70,7 @@ StateMachine::State StateMachine::on_event(Event e, int64_t ts_ns, bool is_keyfr
       // Integration timeout: if too much time has elapsed since the last successful frame, fully
       // reset. This matches the legacy SM, which only triggered the timeout on consecutive failed
       // frames (never on a successful frame, where last_successful is updated to ts_ns).
-      if (ts_ns - last_successful_frame_time_ns_ > s.max_integration_time_ns) {
+      if (ts_ns - last_successful_frame_time_ns_ > max_integration_time_ns) {
         reset();
       }
       return state_;
@@ -75,8 +83,7 @@ StateMachine::State StateMachine::on_event(Event e, int64_t ts_ns, bool is_keyfr
   // FrameOk: append (if keyframe) and slide window.
   if (is_keyframe) {
     keyframe_timeline_.push_back(ts_ns);
-    while (!keyframe_timeline_.empty() &&
-           keyframe_timeline_.back() - keyframe_timeline_.front() > s.max_time_period_ns) {
+    while (!keyframe_timeline_.empty() && keyframe_timeline_.back() - keyframe_timeline_.front() > max_time_period_ns) {
       keyframe_timeline_.pop_front();
     }
   }
@@ -85,8 +92,9 @@ StateMachine::State StateMachine::on_event(Event e, int64_t ts_ns, bool is_keyfr
   // Already initialized — only re-run gravity estimation if the refresh period has elapsed.
   if (state_ == State::Ok) {
     if (gravity_init_fn_ && last_gravity_estimation_time_ns_ >= 0 &&
-        ts_ns - last_gravity_estimation_time_ns_ > s.gravity_update_period_ns && ready_to_init(ts_ns, s)) {
-      if (gravity_init_fn_(s.min_num_kf_for_gravity)) {
+        ts_ns - last_gravity_estimation_time_ns_ > gravity_update_period_ns &&
+        ready_to_init(ts_ns, min_num_kf_for_gravity, min_time_period_ns)) {
+      if (gravity_init_fn_(min_num_kf_for_gravity)) {
         last_gravity_estimation_time_ns_ = ts_ns;
       }
       // On failure we keep state_ == Ok and preserve the timeline; the next keyframe simply
@@ -96,7 +104,7 @@ StateMachine::State StateMachine::on_event(Event e, int64_t ts_ns, bool is_keyfr
   }
 
   // Not yet enough keyframes / time span — stay in current state.
-  if (!ready_to_init(ts_ns, s)) {
+  if (!ready_to_init(ts_ns, min_num_kf_for_gravity, min_time_period_ns)) {
     return state_;
   }
 
@@ -105,7 +113,7 @@ StateMachine::State StateMachine::on_event(Event e, int64_t ts_ns, bool is_keyfr
     state_ = State::Initializing;
   }
 
-  if (gravity_init_fn_ && gravity_init_fn_(s.min_num_kf_for_gravity)) {
+  if (gravity_init_fn_ && gravity_init_fn_(min_num_kf_for_gravity)) {
     state_ = State::Ok;
     last_gravity_estimation_time_ns_ = ts_ns;
   }

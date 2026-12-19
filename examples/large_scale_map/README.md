@@ -1,7 +1,7 @@
 # Tutorial: Large-Scale Maps, Map in Memory vs Connected Mode
 
 By default SLAM keeps its map in memory, and `save_map` writes a copy of it to disk. In connected mode, enabled with
-`Slam.Config.map_path`, the session writes the map to a memory-mapped LMDB file as it maps: landmark descriptors, the
+`slam.map_path`, the session writes the map to a memory-mapped LMDB file as it maps: landmark descriptors, the
 bulk of the map, move there as landmarks leave view, and `flush_map` writes the rest. A later run attaches to the same
 map and extends it in place. This tutorial runs both modes on KITTI sequence 02, the longest with ground truth at
 5 km, and prints the difference. Each mode takes two runs:
@@ -41,7 +41,7 @@ connected map: heap 341 MiB, mapped files 922 MiB | map on disk 695 MiB while ma
 connected extend: heap 402 MiB, mapped files 1364 MiB | map on disk 1140 MiB while mapping, 1193 MiB in /tmp/cuvslam_large_scale_map/connected
 ```
 
-`extend` maps the same route again, and `max_map_size=0` keeps those keyframes too, so the map grows by about two
+`extend` maps the same route again, and `slam.max_pose_graph_nodes=0` keeps those keyframes too, so the map grows by about two
 thirds.
 
 ## What to Compare

@@ -17,20 +17,26 @@
 
 #include "track_edex_api2.h"
 
+#include <cstdlib>
 #include <sstream>
+#include <string>
 
 #include "common/include_gtest.h"
-#include "gflags/gflags.h"
-
-DEFINE_string(data_folder, ".", "Edex data folder");
-DEFINE_string(odom_poses_file, ".", "Odom poses file");
-DEFINE_string(slam_poses_file, ".", "Slam poses file");
 
 using namespace cuvslam;
 
+namespace {
+
+// The value of an environment variable, or `fallback` when it is unset.
+std::string Env(const char* name, const char* fallback) {
+  const char* value = std::getenv(name);
+  return value != nullptr ? value : fallback;
+}
+
+}  // namespace
+
 struct VioApi2TestParams {
-  using Tuple = std::tuple<Odometry::MulticameraMode, Odometry::OdometryMode, bool, bool, bool, bool, bool, bool, bool,
-                           bool, bool>;
+  using Tuple = std::tuple<std::string, std::string, bool, bool, bool, bool, bool, bool, bool, bool, bool>;
 
   VioApi2TestParams(Tuple t) {
     cfg.multicam_mode = std::get<0>(t);
@@ -47,8 +53,8 @@ struct VioApi2TestParams {
   }
 
   friend std::ostream& operator<<(std::ostream& stream, const VioApi2TestParams& params) {
-    stream << static_cast<uint32_t>(params.cfg.multicam_mode);
-    stream << static_cast<uint32_t>(params.cfg.odometry_mode);
+    stream << params.cfg.multicam_mode << "_";
+    stream << params.cfg.odometry_mode << "_";
     stream << params.cfg.use_gpu;
     stream << params.test.use_gpu_mem;
     stream << params.cfg.use_motion_model;
@@ -64,8 +70,8 @@ struct VioApi2TestParams {
 
   std::string info() const {
     std::ostringstream ss;
-    ss << "Multicam mode=" << static_cast<uint32_t>(cfg.multicam_mode);
-    ss << ", Odom mode=" << static_cast<uint32_t>(cfg.odometry_mode);
+    ss << "Multicam mode=" << cfg.multicam_mode;
+    ss << ", Odom mode=" << cfg.odometry_mode;
     ss << ", GPU=" << cfg.use_gpu;
     ss << ", GPU mem=" << test.use_gpu_mem;
     ss << ", Motion=" << cfg.use_motion_model;
@@ -78,7 +84,7 @@ struct VioApi2TestParams {
     return ss.str();
   }
 
-  Odometry::Config cfg;
+  TestConfig cfg;
   TestingSettings test;
 };
 
@@ -87,11 +93,11 @@ class VioApi2Test : public testing::TestWithParam<VioApi2TestParams> {};
 TEST_P(VioApi2Test, TrackEdex) {
   auto params = GetParam();
   std::cout << "Params: " << params.info() << std::endl;
-  params.test.data_folder = FLAGS_data_folder;
-  params.test.odom_poses_file = FLAGS_odom_poses_file;
-  params.test.slam_poses_file = FLAGS_slam_poses_file;
+  params.test.data_folder = Env("CUVSLAM_API_TEST_DATA_FOLDER", ".");
+  params.test.odom_poses_file = Env("CUVSLAM_API_TEST_ODOM_POSES_FILE", ".");
+  params.test.slam_poses_file = Env("CUVSLAM_API_TEST_SLAM_POSES_FILE", ".");
   ASSERT_TRUE(DoesEdexExist(params.test.data_folder));
-  if (params.cfg.odometry_mode == Odometry::OdometryMode::Inertial && !DoesEdexHaveImu(params.test.data_folder)) {
+  if (params.cfg.odometry_mode == "inertial" && !DoesEdexHaveImu(params.test.data_folder)) {
     GTEST_SKIP() << "IMU fusion is enabled, but dataset has no IMU data.";
   }
   if (params.test.enable_slam && !params.cfg.enable_observations_export && !params.cfg.enable_landmarks_export &&
@@ -110,12 +116,10 @@ TEST_P(VioApi2Test, TrackEdex) {
 // rejected by the API, and that rejection is covered in libs/cuvslam/test/image_format_test.cpp.
 INSTANTIATE_TEST_SUITE_P(CppApiConfigsCPU, VioApi2Test,
                          testing::ConvertGenerator<VioApi2TestParams::Tuple>(testing::Combine(
-                             testing::Values(Odometry::MulticameraMode::Performance,
-                                             Odometry::MulticameraMode::Precision, Odometry::MulticameraMode::Moderate),
-                             testing::Values(Odometry::OdometryMode::Multicamera, Odometry::OdometryMode::Inertial,
-                                             Odometry::OdometryMode::RGBD, Odometry::OdometryMode::Mono),
-                             testing::Values(false), testing::Values(false), testing::Bool(), testing::Bool(),
-                             testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool())),
+                             testing::Values("performance", "precision", "moderate"),
+                             testing::Values("multicamera", "inertial", "rgbd", "mono"), testing::Values(false),
+                             testing::Values(false), testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool(),
+                             testing::Bool(), testing::Bool(), testing::Bool())),
                          [](const testing::TestParamInfo<VioApi2TestParams>& info) -> std::string {
                            std::ostringstream ss;
                            ss << info.param;
@@ -125,12 +129,10 @@ INSTANTIATE_TEST_SUITE_P(CppApiConfigsCPU, VioApi2Test,
 #ifdef USE_CUDA
 INSTANTIATE_TEST_SUITE_P(CppApiConfigsGPU, VioApi2Test,
                          testing::ConvertGenerator<VioApi2TestParams::Tuple>(testing::Combine(
-                             testing::Values(Odometry::MulticameraMode::Performance,
-                                             Odometry::MulticameraMode::Precision, Odometry::MulticameraMode::Moderate),
-                             testing::Values(Odometry::OdometryMode::Multicamera, Odometry::OdometryMode::Inertial,
-                                             Odometry::OdometryMode::RGBD, Odometry::OdometryMode::Mono),
-                             testing::Values(true), testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool(),
-                             testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool())),
+                             testing::Values("performance", "precision", "moderate"),
+                             testing::Values("multicamera", "inertial", "rgbd", "mono"), testing::Values(true),
+                             testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool(), testing::Bool(),
+                             testing::Bool(), testing::Bool(), testing::Bool())),
                          [](const testing::TestParamInfo<VioApi2TestParams>& info) -> std::string {
                            std::ostringstream ss;
                            ss << info.param;
@@ -139,4 +141,4 @@ INSTANTIATE_TEST_SUITE_P(CppApiConfigsGPU, VioApi2Test,
 #endif
 
 // Tests that need no dataset live in libs/cuvslam/test, where ctest runs them. This file keeps only
-// the edex replay suite, which requires --data_folder.
+// the edex replay suite, which reads the dataset from CUVSLAM_API_TEST_DATA_FOLDER, by default the current folder.

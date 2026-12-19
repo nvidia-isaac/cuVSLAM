@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "params/field.h"
 #include "sof/selector_interface.h"
 #include "sof/sof.h"
 
@@ -27,6 +28,16 @@ struct SelectorStereoSettings {
   // from the last feature initialization is less than this value.
   float survivor_from_last = 41.f;
 };
+
+inline constexpr params::FieldInfo kSelectorStereoSettingsFields[] = {
+    params::Field<&SelectorStereoSettings::survivor_from_last>("survivor_from_last")
+        .Range(0, 100)
+        .Unit("%")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("New primary-camera tracks are started when fewer than this percent of the tracks from the last "
+             "initialization survive."),
+};
+static_assert(params::FieldCount<SelectorStereoSettings>() == std::size(kSelectorStereoSettingsFields));
 
 class SelectorStereo : public ISelector {
 public:

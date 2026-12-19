@@ -32,8 +32,6 @@ namespace cuvslam::odom {
 
 MonoVisualOdometry::MonoVisualOdometry(const camera::Rig& rig, const Settings& settings, bool use_gpu)
     : intrinsics_(*(rig.intrinsics[0])), settings_(settings), solver_(std::make_unique<pipelines::SolverSfMMono>(rig)) {
-  settings_.sof_settings.ransac_filter = true;
-
   sof::Implementation implementation;
 #ifdef USE_CUDA
   if (use_gpu) {
@@ -55,9 +53,7 @@ MonoVisualOdometry::MonoVisualOdometry(const camera::Rig& rig, const Settings& s
 
 bool MonoVisualOdometry::track(const Sources& curr_sources, [[maybe_unused]] const DepthSources& depth_sources,
                                sof::Images& curr_images, const sof::Images& prev_images, const Sources& masks_sources,
-                               Isometry3T& delta, Matrix6T& static_info_exp,
-                               const TrackPerFrameSettings& per_frame_setting) {
-  const sof::Settings& effective_sof = per_frame_setting.sof;
+                               Isometry3T& delta, Matrix6T& static_info_exp) {
   assert(std::none_of(depth_sources.begin(), depth_sources.end(),
                       [](const ImageSource& source) { return source.data != nullptr; }));
   const CameraId camera_id = 0;
@@ -87,7 +83,7 @@ bool MonoVisualOdometry::track(const Sources& curr_sources, [[maybe_unused]] con
                                     ? &masks_sources[camera_idx]
                                     : nullptr;
 
-  const sof::MonoSOFFrameSettings sof_frame_settings{effective_sof, per_frame_setting.kf};
+  const sof::MonoSOFFrameSettings sof_frame_settings{settings_.sof_settings};
   feature_tracker_->track(sof::ImageAndSource(left_curr_source, left_curr_image), left_prev_image,
                           predicted_world_from_rig, sof_frame_settings, mask_src);
   const sof::TracksVector& tracks_vector = feature_tracker_->finish(frame_type, sof_frame_settings);

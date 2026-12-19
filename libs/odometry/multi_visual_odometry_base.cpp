@@ -57,8 +57,7 @@ void MultiVisualOdometryBase::reset() {
 
 bool MultiVisualOdometryBase::track(const Sources& curr_sources, [[maybe_unused]] const DepthSources& depth_sources,
                                     sof::Images& curr_images, const sof::Images& prev_images,
-                                    const Sources& masks_sources, Isometry3T& delta, Matrix6T& static_info_exp,
-                                    const TrackPerFrameSettings& per_frame_setting) {
+                                    const Sources& masks_sources, Isometry3T& delta, Matrix6T& static_info_exp) {
   assert(std::none_of(depth_sources.begin(), depth_sources.end(),
                       [](const ImageSource& source) { return source.data != nullptr; }));
   const auto first_image = std::find_if(curr_images.begin(), curr_images.end(),
@@ -84,9 +83,8 @@ bool MultiVisualOdometryBase::track(const Sources& curr_sources, [[maybe_unused]
     cam_observations.clear();
   }
 
-  const bool track_result =
-      feature_tracker_->trackNextFrame(curr_sources, curr_images, prev_images, masks_sources, predicted_world_from_rig,
-                                       observations_, frame_type, per_frame_setting);
+  const bool track_result = feature_tracker_->trackNextFrame(curr_sources, curr_images, prev_images, masks_sources,
+                                                             predicted_world_from_rig, observations_, frame_type);
   if (!track_result) {
     reset();
     delta = Isometry3T::Identity();
@@ -101,13 +99,7 @@ bool MultiVisualOdometryBase::track(const Sources& curr_sources, [[maybe_unused]
   Isometry3T world_from_rig;
 
   const bool have_pose = solver.solveNextFrame(timestamp, frame_type, observations_, world_from_rig, static_info_exp,
-                                               {per_frame_setting.sba, per_frame_setting.sm, per_frame_setting.vo_pnp,
-                                                per_frame_setting.inertial_stereo_pnp, per_frame_setting.imu_pnp,
-#ifdef USE_CUDA
-                                                per_frame_setting.icp
-#endif
-                                               },
-                                               tracks2d, tracks3d);
+                                               SolverSettings(settings_), tracks2d, tracks3d);
 
   if (stat) {
     stat->keyframe = frame_type == sof::FrameState::Key;

@@ -20,21 +20,13 @@
 
 #include <algorithm>
 
-#include "gflags/gflags.h"
-
-DEFINE_int32(slam_simulate_slow_map_load, 0, "Delay in ms after map loading.");
-DEFINE_string(slam_input_database, "", "SLAM: input database for localization");
-DEFINE_string(slam_localize_image, "", "Image path. If empty use current frame image");
-DEFINE_string(slam_localize_guess_translation, "",
-              "Guess pose (translation) for localization. Format: \"[float, float, float]\"");
-
 namespace {
 using namespace cuvslam;
 
-Isometry3T ReadGuessPoseFromGFlags() {
+Isometry3T ReadGuessPose(const launcher::Options& options) {
   Isometry3T guess_pose = Isometry3T::Identity();
   Vector3T translation(0, 0, 0);
-  ReadEigenFromString(FLAGS_slam_localize_guess_translation, translation);
+  ReadEigenFromString(options.slam_localize_guess_translation, translation);
   guess_pose.translate(translation);
   return guess_pose;
 }
@@ -91,25 +83,25 @@ std::shared_ptr<sof::ImageContext> LoadImage(const std::string& filename, bool t
 
 namespace cuvslam::launcher {
 void LaunchLoadMapAndLocalize(slam::AsyncSlam& slam, int64_t timestamp_ns, const sof::Images& current_images,
-                              bool use_gpu) {
-  const Isometry3T guess_pose = ReadGuessPoseFromGFlags();
+                              const Options& options, bool use_gpu) {
+  const Isometry3T guess_pose = ReadGuessPose(options);
 
-  const bool user_provide_image = !FLAGS_slam_localize_image.empty();  // user provide image path for localization
+  const bool user_provide_image = !options.slam_localize_image.empty();  // user provide image path for localization
   sof::Images user_provided_images(std::max<size_t>(current_images.size(), 1), nullptr);
   if (user_provide_image) {
-    user_provided_images[0] = LoadImage(FLAGS_slam_localize_image, use_gpu);
+    user_provided_images[0] = LoadImage(options.slam_localize_image, use_gpu);
     if (!user_provided_images[0]) {
       throw std::runtime_error("Can't load image for localization");
     }
   }
 
-  const Slam::LocalizeStartCB start_cb = [] {
-    if (FLAGS_slam_simulate_slow_map_load > 0) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(FLAGS_slam_simulate_slow_map_load));
+  const Slam::LocalizeStartCB start_cb = [&options] {
+    if (options.slam_simulate_slow_map_load > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(options.slam_simulate_slow_map_load));
     }
   };
 
-  slam.LocalizeInMap(FLAGS_slam_input_database, timestamp_ns, guess_pose,
+  slam.LocalizeInMap(options.slam_input_database, timestamp_ns, guess_pose,
                      user_provide_image ? user_provided_images : current_images, GetDefaultLocalizationSettings(),
                      /*attach=*/false, start_cb, nullptr);
 }

@@ -15,11 +15,11 @@
 """Step 2: maps the area with place recognition while the camera moves through it, then saves the map."""
 
 import cuvslam as vslam
-from vpr_utils import MAP_PATH, realsense_frames, slam_config
+from vpr_utils import MAP_PATH, realsense_frames, slam_params
 
 rig, frames = realsense_frames()
 tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamRealtime,
-                        vslam.Odometry.Config(rectified_stereo_camera=True), slam_config())
+                        {'odometry.sof.rectified_stereo_camera': True, **slam_params()})
 print('Mapping: walk through the area, then press Ctrl+C')
 try:
     for timestamp, images in frames:

@@ -78,13 +78,16 @@ After running the script, a Rerun visualization window opens with:
 ## What the example exercises
 
 - **Multisensor odometry mode**
-  (`cuvslam.Odometry.OdometryMode.Multisensor`) configured via
-  `cuvslam.Odometry.MultisensorSettings(depth_camera_ids=[0, 1], ...)`.
+  (`odometry.odometry_mode` set to `multisensor`) configured via the
+  `odometry.multisensor_settings.*` parameters, such as
+  `odometry.multisensor_settings.depth_camera_ids=[0, 1]`.
 - **Depth in millimetres (uint16)**: cuvslam's Python tracker requires
   `uint16` depth maps. TartanGround ships float32 depth in metres, so
   `load_depth()` multiplies by 1000 and clips to the uint16 range, and the
-  tracker is configured with `depth_scale_factor=1000.0` so cuvslam recovers
-  metres. The same convention is used by RealSense and ZED depth streams.
+  tracker is configured with
+  `odometry.multisensor_settings.depth_scale_factor=1000.0` so cuvslam
+  recovers metres. The same convention is used by RealSense and ZED depth
+  streams.
 - **IMU fusion**: an `ImuCalibration` is attached to the rig, and IMU
   samples are pushed in between `track()` calls with
   `tracker.register_imu_measurement(0, ...)`, identical to the
@@ -98,8 +101,9 @@ After running the script, a Rerun visualization window opens with:
   `../multicamera_edex/tartan_ground.edex` has all 12 TartanGround
   cameras to copy from).
 - **Add cameras without depth** — Multisensor mode accepts any subset of
-  cameras as depth-providers. Drop a camera index from `depth_camera_ids`
-  and pass an empty `np.empty(0)` for that camera's slot in `depths`.
+  cameras as depth-providers. Drop a camera index from
+  `odometry.multisensor_settings.depth_camera_ids` and pass an empty
+  `np.empty(0)` for that camera's slot in `depths`.
 - **IMU file names** — if your TartanGround download produced different
   IMU filenames than the ones tried in
   `dataset_utils._load_tartan_imu()`, extend the `candidates` list there.

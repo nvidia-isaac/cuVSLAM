@@ -57,7 +57,7 @@ void RGBDOdometry::reset() {
 
 bool RGBDOdometry::track(const Sources& curr_sources, const DepthSources& depth_sources, sof::Images& curr_images,
                          const sof::Images& prev_images, const Sources& masks_sources, Isometry3T& delta,
-                         Matrix6T& static_info_exp, const TrackPerFrameSettings& per_frame_setting) {
+                         Matrix6T& static_info_exp) {
   const auto first_image = std::find_if(curr_images.begin(), curr_images.end(),
                                         [](const sof::ImageContextPtr& image) { return image != nullptr; });
   if (first_image == curr_images.end()) {
@@ -80,9 +80,8 @@ bool RGBDOdometry::track(const Sources& curr_sources, const DepthSources& depth_
     cam_observations.clear();
   }
 
-  const bool track_result =
-      feature_tracker_->trackNextFrame(curr_sources, curr_images, prev_images, masks_sources, predicted_world_from_rig,
-                                       observations_, frame_type, per_frame_setting);
+  const bool track_result = feature_tracker_->trackNextFrame(curr_sources, curr_images, prev_images, masks_sources,
+                                                             predicted_world_from_rig, observations_, frame_type);
   if (!track_result) {
     reset();
     delta = Isometry3T::Identity();
@@ -137,17 +136,11 @@ bool RGBDOdometry::track(const Sources& curr_sources, const DepthSources& depth_
 
     inputs.depth_info = &depth_info;
 
-    have_pose = solver_.solveNextFrame(
-        timestamp, frame_type, inputs, world_from_rig, static_info_exp,
-        {per_frame_setting.sba, per_frame_setting.sm, per_frame_setting.vo_pnp, per_frame_setting.inertial_stereo_pnp,
-         per_frame_setting.imu_pnp, per_frame_setting.icp},
-        tracks2d, tracks3d);
+    have_pose = solver_.solveNextFrame(timestamp, frame_type, inputs, world_from_rig, static_info_exp,
+                                       SolverSettings(settings_), tracks2d, tracks3d);
   } else {
-    have_pose = solver_.solveNextFrame(
-        timestamp, frame_type, inputs, world_from_rig, static_info_exp,
-        {per_frame_setting.sba, per_frame_setting.sm, per_frame_setting.vo_pnp, per_frame_setting.inertial_stereo_pnp,
-         per_frame_setting.imu_pnp, per_frame_setting.icp},
-        tracks2d, tracks3d);
+    have_pose = solver_.solveNextFrame(timestamp, frame_type, inputs, world_from_rig, static_info_exp,
+                                       SolverSettings(settings_), tracks2d, tracks3d);
   }
 
   if (stat) {

@@ -75,8 +75,8 @@ Explore various examples to quickly get started with cuVSLAM using [Python API (
 
 ### SLAM Examples
 
-To add SLAM to an odometry-only example, switch its `Tracker` mode to the matching `OdometryWithSlam*` mode, pass a
-`Slam.Config` whose `sync_mode` matches that mode
+To add SLAM to an odometry-only example, switch its `Tracker` mode to the matching `OdometryWithSlam*` mode, which
+also sets `odometry.sba.async` and `slam.reproduce_mode`
 ([required settings](../TROUBLESHOOTING.md#use-blocking-single-thread-execution-mode)), and read the SLAM pose from the
 second value `tracker.track()` returns, as [kitti/track_kitti_slam.py](kitti/track_kitti_slam.py) does.
 

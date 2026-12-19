@@ -67,25 +67,20 @@ def main() -> None:
 
     pipeline.stop()
 
-    # Configure RGBD settings
-    rgbd_settings = vslam.Odometry.RGBDSettings()
-    rgbd_settings.depth_scale_factor = 1 / depth_scale
-    rgbd_settings.depth_camera_id = 0
-    rgbd_settings.enable_depth_stereo_tracking = False
-
-    # Configure tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        odometry_mode=vslam.Odometry.OdometryMode.RGBD,
-        rgbd_settings=rgbd_settings
-    )
+    # Configure tracker and RGBD settings
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.odometry_mode": "rgbd",
+        "odometry.rgbd_settings.depth_scale_factor": 1 / depth_scale,
+        "odometry.rgbd_settings.depth_camera_id": 0,
+        "odometry.rgbd_settings.enable_depth_stereo_tracking": False
+    }
 
     # Create rig using utility function
     rig = get_rs_stereo_rig(camera_params)
 
     # Initialize tracker and visualizer
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
     # Get device product line for setting a supporting resolution
     pipeline_wrapper = rs.pipeline_wrapper(pipeline)

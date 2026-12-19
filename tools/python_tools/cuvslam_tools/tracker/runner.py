@@ -36,6 +36,7 @@ from typing import Dict, List, Sequence, Any, Optional
 import numpy as np
 import cuvslam as vslam
 from cuvslam_tools.tracker import conversions as conv
+from cuvslam_tools.tracker.cli import LOOP_CLOSURE_SOLVER_TYPES, tracker_params
 from cuvslam_tools.tracker.edex_reader import EdexReader
 from cuvslam_tools.tracker.filters import BlackoutFilter
 from cuvslam_tools.tracker.kitti_benchmark import export_kitti_benchmark_artifacts
@@ -43,13 +44,10 @@ from cuvslam_tools.tracker.video_reader import VideoReader
 from cuvslam_tools.tracker.visualizer import RerunVisualizer, plot_trajectory
 from cuvslam_tools.tracker.metrics import calculate_sequence_errors
 
-# Modes that consume IMU measurements and can report gravity. Multisensor fuses an
-# IMU only when the rig declares one, which is the same condition under which the
-# dataset reader replays IMU samples at all.
-_IMU_FUSING_MODES = (
-    vslam.Odometry.OdometryMode.Inertial,
-    vslam.Odometry.OdometryMode.Multisensor,
-)
+# odometry.odometry_mode values that consume IMU measurements and can report gravity.
+# Multisensor fuses an IMU only when the rig declares one, which is the same condition
+# under which the dataset reader replays IMU samples at all.
+_IMU_FUSING_MODES = ('inertial', 'multisensor')
 
 
 def get_fps(tracking_time, n_frames):
@@ -100,55 +98,40 @@ class TrackerResults:
 class Tracker:
     """Thin stateful wrapper around the cuVSLAM Python Tracker binding."""
 
-    def __init__(self, rig: vslam.Rig, args: argparse.Namespace):
-        """Configure cuVSLAM tracker, optional SLAM, exports, and visualization."""
+    def __init__(self, rig: vslam.Rig, args: argparse.Namespace, file_params: Optional[Dict[str, Any]] = None):
+        """Configure cuVSLAM tracker, optional SLAM, exports, and visualization.
+
+        The flags set the parameters of the same name, and ``file_params``, as resolve_file_params() returns
+        them, apply after them.
+        """
         self.visualizer = None
 
-        # Configure tracker with args if they're in dict format
-        self.odom_cfg = vslam.Odometry.Config()
-        self.configure_tracker(args)
+        async_sba, self.params = tracker_params(args, file_params)
+        self.mode = self._tracker_mode(getattr(args, 'use_slam', False), async_sba)
+        self.tracker = vslam.Tracker(rig, self.mode, self.params)
 
-        # Configure RGBD settings if in RGBD mode
-        rgbd_settings = self._initialize_rgbd_settings(args)
-        if rgbd_settings:
-            self.odom_cfg.rgbd_settings = rgbd_settings
-
-        # Configure Multisensor settings if in Multisensor mode
-        multisensor_settings = self._initialize_multisensor_settings(args)
-        if multisensor_settings is not None:
-            self.odom_cfg.multisensor_settings = multisensor_settings
-
-        # Configure SLAM if needed
-        self.slam_cfg = None
-        if getattr(args, 'use_slam', False):
-            self.odom_cfg.enable_observations_export = True
-            self.odom_cfg.enable_landmarks_export = True
-            self.slam_cfg = vslam.Slam.Config()
-            self.slam_cfg.use_gpu = self.odom_cfg.use_gpu
-            self.slam_cfg.sync_mode = args.sync_slam
-            self.slam_cfg.use_vpr = getattr(args, 'use_vpr', False)
-            self.slam_cfg.vpr_settings.model_path = getattr(args, 'vpr_model_path', '')
-            self.slam_cfg.vpr_settings.vocabulary_path = getattr(args, 'vpr_vocabulary_path', '')
-            self.slam_cfg.loop_closure_mode = getattr(args, 'loop_closure_mode', vslam.Slam.LoopClosureMode.LSI)
-            if getattr(args, 'max_map_size', None) is not None:
-                self.slam_cfg.max_map_size = args.max_map_size
-            if args.visualize_rerun:
-                self.slam_cfg.enable_reading_internals = True
-
-        self.mode = self._tracker_mode(self.slam_cfg is not None, self.odom_cfg.async_sba)
+        # The values in effect: the defaults, then the parameters, then what the mode sets.
+        effective = self.tracker.get_params()
+        self.odometry_mode = effective['odometry.odometry_mode']
+        self.enable_observations_export = effective['odometry.enable_observations_export']
+        self.enable_landmarks_export = effective['odometry.enable_landmarks_export']
+        self.enable_final_landmarks_export = effective['odometry.enable_final_landmarks_export']
+        self.use_slam = self.tracker.is_slam_enabled()
 
         if args.print_config:
             print(
                 f"cuVSLAM version: {vslam.get_version()}\n"
                 f"Tracker mode: {self.mode}\n"
-                f"Odometry config:\n{conv.to_str(self.odom_cfg)}"
+                f"Parameters:\n{conv.params_to_str(effective)}"
             )
-            if self.slam_cfg:
-                print(f"SLAM config:\n{conv.to_str(self.slam_cfg)}")
 
         self.stat = Stat()
-        self.stat.odometry_mode = str(self.odom_cfg.odometry_mode)
-        self.tracker = vslam.Tracker(rig, self.mode, self.odom_cfg, self.slam_cfg)
+        self.stat.odometry_mode = self.odometry_mode
+        if self.use_slam:
+            # The report names the solver as --loop_closure_mode does, such as lsi for two_steps_easy.
+            solver_type = effective['slam.loop_closure_solver_type']
+            names = {value: name for name, value in LOOP_CLOSURE_SOLVER_TYPES.items()}
+            self.stat.loop_closure_mode = names.get(solver_type, solver_type)
 
         self.frame_id_from_ts = {}
         self.world_from_rig = {}
@@ -162,111 +145,23 @@ class Tracker:
 
         if args.visualize_rerun:
             self.visualizer = RerunVisualizer()
-            if (not self.odom_cfg.enable_observations_export and
-                not self.odom_cfg.enable_landmarks_export and
-                not self.odom_cfg.enable_final_landmarks_export ):
+            if (not self.enable_observations_export and
+                not self.enable_landmarks_export and
+                not self.enable_final_landmarks_export):
                 print("Exporting landmarks or observations is disabled, skipping visualization in Rerun")
 
     @staticmethod
     def _tracker_mode(use_slam: bool, async_sba: bool) -> vslam.Tracker.Mode:
-        """Pick the tracker mode from --use_slam and --async_sba.
+        """Pick the tracker mode from --use_slam and odometry.sba.async, which --async_sba sets.
 
-        --sync_slam has to be the opposite of --async_sba; the Tracker constructor rejects the
-        combinations that disagree, so the rule lives in one place.
+        The mode sets odometry.sba.async and slam.reproduce_mode; tracker_params() checks that --sync_slam is
+        the opposite of --async_sba.
         """
         if use_slam:
             return (vslam.Tracker.Mode.OdometryWithSlamRealtime if async_sba
                     else vslam.Tracker.Mode.OdometryWithSlamOffline)
         return (vslam.Tracker.Mode.OdometryOnlyRealtime if async_sba
                 else vslam.Tracker.Mode.OdometryOnlyOffline)
-
-    def configure_tracker(self, args: argparse.Namespace) -> None:
-        """Configure tracker with default and user settings"""
-
-        # Configure tracker with safe argument checking
-        config_attrs = [
-            'odometry_mode', 'multicam_mode', 'use_gpu', 'async_sba',
-            'use_motion_model', 'use_denoising', 'rectified_stereo_camera',
-            'enable_observations_export', 'enable_landmarks_export',
-            'enable_final_landmarks_export', 'max_frame_delta_s',
-            'debug_dump_directory', 'debug_imu_mode'
-        ]
-
-        for attr in config_attrs:
-            if hasattr(args, attr):
-                setattr(self.odom_cfg, attr, getattr(args, attr))
-
-    def _initialize_rgbd_settings(self, args: argparse.Namespace) -> Optional[vslam.Odometry.RGBDSettings]:
-        """Initialize RGBD settings based on args and default values.
-
-        Args:
-            args: Command-line arguments containing RGBD configuration
-
-        Returns:
-            Odometry.RGBDSettings if in RGBD mode, None otherwise
-
-        Raises:
-            ValueError: If depth_camera_id is not provided when in RGBD mode
-        """
-        # Only initialize RGBD settings if in RGBD mode
-        if not hasattr(args, 'odometry_mode') or args.odometry_mode != vslam.Odometry.OdometryMode.RGBD:
-            return None
-
-        # Create RGBD settings
-        rgbd_settings = vslam.Odometry.RGBDSettings()
-
-        # depth_camera_id is REQUIRED - must be provided in stereo.edex file
-        depth_camera_id = getattr(args, 'depth_camera_id', None)
-        if depth_camera_id is None:
-            raise ValueError(
-                "RGBD mode is enabled but 'depth_camera_id' is not provided. "
-                "This parameter must be specified in the stereo.edex configuration file."
-            )
-        rgbd_settings.depth_camera_id = depth_camera_id
-
-        # Set depth_scale_factor (default: 1.0)
-        rgbd_settings.depth_scale_factor = getattr(args, 'depth_scale_factor', 1.0)
-
-        # Set enable_depth_stereo_tracking (default: False)
-        rgbd_settings.enable_depth_stereo_tracking = getattr(args, 'enable_depth_stereo_tracking', False)
-
-        if args.print_config:
-            print(f"RGBD settings initialized: depth_camera_id={rgbd_settings.depth_camera_id}, "
-                  f"depth_scale_factor={rgbd_settings.depth_scale_factor}, "
-                  f"enable_depth_stereo_tracking={rgbd_settings.enable_depth_stereo_tracking}")
-
-        return rgbd_settings
-
-    def _initialize_multisensor_settings(
-        self, args: argparse.Namespace
-    ) -> Optional[vslam.Odometry.MultisensorSettings]:
-        """Initialize Multisensor settings from the depth description in stereo.edex.
-
-        Args:
-            args: Command-line arguments carrying the EDEX-derived depth configuration
-
-        Returns:
-            Odometry.MultisensorSettings if in Multisensor mode, None otherwise
-        """
-        if getattr(args, 'odometry_mode', None) != vslam.Odometry.OdometryMode.Multisensor:
-            return None
-
-        multisensor_settings = vslam.Odometry.MultisensorSettings()
-
-        # An empty list is valid: Multisensor also takes a rig without depth cameras
-        # as long as one camera pair has overlapping fields of view.
-        multisensor_settings.depth_camera_ids = list(getattr(args, 'depth_camera_ids', None) or [])
-        multisensor_settings.depth_scale_factor = getattr(args, 'depth_scale_factor', 1.0)
-        # enable_depth_stereo_tracking is left at its default of True, matching
-        # MultisensorCameraLauncher, which forces those cross-camera tracks on.
-
-        if args.print_config:
-            print(f"Multisensor settings initialized: "
-                  f"depth_camera_ids={multisensor_settings.depth_camera_ids}, "
-                  f"depth_scale_factor={multisensor_settings.depth_scale_factor}, "
-                  f"enable_depth_stereo_tracking={multisensor_settings.enable_depth_stereo_tracking}")
-
-        return multisensor_settings
 
     def process_images(self, frame_id: int, timestamps: Sequence[int],
                        images: Sequence, masks: Sequence,
@@ -305,17 +200,17 @@ class Tracker:
         self.frame_id_from_ts[timestamp] = frame_id
         observations_0 = []
         landmarks = []
-        if self.odom_cfg.enable_observations_export:
+        if self.enable_observations_export:
             # Get last observations for the main camera
             observations_0 = self.tracker.odometry.get_last_observations(0)
             self.tracks2D[frame_id] = observations_0
-        if self.odom_cfg.enable_landmarks_export:
+        if self.enable_landmarks_export:
             # Get last landmarks for the main camera
             landmarks = self.tracker.odometry.get_last_landmarks()
             self.landmarks[frame_id] = landmarks
 
         # Get loop closures if SLAM is enabled
-        if self.slam_cfg:
+        if self.use_slam:
             last_loop_closures = self.tracker.slam.get_loop_closure_poses()
             if last_loop_closures:
                 for lc in last_loop_closures:
@@ -323,18 +218,18 @@ class Tracker:
 
         if self.visualizer and (odom_world_from_rig is not None or slam_pose is not None):
             gravity = None
-            if self.odom_cfg.odometry_mode in _IMU_FUSING_MODES:
+            if self.odometry_mode in _IMU_FUSING_MODES:
                 # Gravity estimation requires collecting sufficient number of keyframes
                 # with motion diversity
                 gravity_raw = self.tracker.odometry.get_last_gravity()
                 gravity = np.array(gravity_raw) if gravity_raw is not None else None
-            if self.odom_cfg.enable_final_landmarks_export:
+            if self.enable_final_landmarks_export:
                 self.final_landmarks = self.tracker.odometry.get_final_landmarks()
             # SLAM data
             pose_graph = None
             map_landmarks = None
             lc_landmarks = None
-            if self.slam_cfg:
+            if self.use_slam:
                 slam = self.tracker.slam
                 pose_graph = slam.get_pose_graph()
                 map_landmarks = slam.get_landmarks(vslam.Slam.DataLayer.Map)
@@ -358,7 +253,7 @@ class Tracker:
     def process_imu(self, timestamp: int, linear_accelerations: Sequence[float],
                     angular_velocities: Sequence[float]):
         """Register one IMU sample when an IMU-fusing odometry mode is active."""
-        if self.odom_cfg.odometry_mode in _IMU_FUSING_MODES:
+        if self.odometry_mode in _IMU_FUSING_MODES:
             imu_measurement = vslam.ImuMeasurement()
             imu_measurement.timestamp_ns = timestamp
             imu_measurement.linear_accelerations = linear_accelerations
@@ -379,20 +274,19 @@ class Tracker:
         dataset.replay(processor if processor is not None else self)
 
         # if slam is enabled, overwrite all slam poses in the end after LCs and PGOs
-        if self.slam_cfg:
+        if self.use_slam:
             slam_poses = self.tracker.slam.get_all_slam_poses()
             if slam_poses:
                 for pose in slam_poses:
                     frame_id = self.frame_id_from_ts[pose.timestamp_ns]
                     self.world_from_rig[frame_id] = pose.pose
-            self.stat.loop_closure_mode = self.slam_cfg.loop_closure_mode.name.lower()
             # Keyed by timestamp, so repeated reports count once.
             self.stat.num_loop_closures = len(self.loop_closures)
 
         self.stat.n_frames = self.processed_frame_count
         self.stat.average_fps = get_fps(self.stat.tracking_time, self.stat.n_frames)
 
-        if self.odom_cfg.enable_final_landmarks_export:
+        if self.enable_final_landmarks_export:
             self.final_landmarks = self.tracker.odometry.get_final_landmarks()
         tracker_results.frame_metadata = self.frame_metadata
         tracker_results.world_from_rig = self.world_from_rig
@@ -508,16 +402,30 @@ def _resolve_sequence_gt_path(sequence: Dict[str, Any]) -> Optional[str]:
     return gt_file_path
 
 
+def resolve_file_params(args: argparse.Namespace) -> Dict[str, Any]:
+    """Merge the "params" object of the header of the EDEX file the dataset reader opens, --profile and --set."""
+    edex = args.config_path
+    if not edex:
+        # Where the readers look without --config_path.
+        folder = os.path.dirname(args.dataset) if args.dataset.endswith('.mp4') else args.dataset
+        edex = os.path.join(folder, 'stereo.edex')
+    return vslam.resolve_params(
+        # The readers open --config_path as EDEX whatever its suffix, so its params apply too.
+        edex=edex if os.path.isfile(edex) else None,
+        profiles=getattr(args, 'profile', None) or [],
+        sets=getattr(args, 'set', None) or [])
+
+
 def track(args: argparse.Namespace,
           refined_focal: Optional[tuple[float, float]] = None,
           refined_principal: Optional[tuple[float, float]] = None) -> TrackerResults:
     """Run tracking for one dataset or video and return collected results."""
-    if isinstance(args.multicam_mode, str):
-        args.multicam_mode = conv.str2multicam_mode(args.multicam_mode)
-    if isinstance(args.odometry_mode, str):
-        args.odometry_mode = conv.str2odometry_mode(args.odometry_mode)
-    if isinstance(getattr(args, 'loop_closure_mode', None), str):
+    args.multicam_mode = conv.str2multicam_mode(args.multicam_mode)
+    if hasattr(args, 'loop_closure_mode'):
         args.loop_closure_mode = conv.str2loop_closure_mode(args.loop_closure_mode)
+    file_params = resolve_file_params(args)
+    # The files and --set win over --odometry_mode, so the dataset reader has to know the mode they pick.
+    args.odometry_mode = conv.str2odometry_mode(file_params.get('odometry.odometry_mode', args.odometry_mode))
 
     # Normalize and apply backward-compat default: bare --num_loops without
     # --repeat_type now means Repeat; implicit Shuttle is deprecated.
@@ -541,8 +449,8 @@ def track(args: argparse.Namespace,
                               gt_path=getattr(args, 'gt_path', None),
                               gt_from_shuttle=getattr(args, 'gt_from_shuttle', False))
     else:
-        rgbd_mode = args.odometry_mode == vslam.Odometry.OdometryMode.RGBD
-        multisensor_mode = args.odometry_mode == vslam.Odometry.OdometryMode.Multisensor
+        rgbd_mode = args.odometry_mode == 'rgbd'
+        multisensor_mode = args.odometry_mode == 'multisensor'
         dataset = EdexReader(args.dataset, stereo_edex=args.config_path,
                              num_loops=args.num_loops, rgbd_mode=rgbd_mode,
                              repeat_type=args.repeat_type,
@@ -583,7 +491,7 @@ def track(args: argparse.Namespace,
         if not hasattr(args, 'depth_scale_factor') or args.depth_scale_factor == 1.0:
             args.depth_scale_factor = dataset.multisensor_settings.depth_scale_factor
 
-    tracker = Tracker(dataset.rig, args)
+    tracker = Tracker(dataset.rig, args, file_params)
     tracker_results.rig = dataset.rig
     if args.sequence_title:
         tracker.stat.sequence_title = args.sequence_title
@@ -600,7 +508,7 @@ def track(args: argparse.Namespace,
         calculate_sequence_errors(tracker.world_from_rig, dataset.gt_transforms, tracker.stat,
                                   tracker.frame_metadata, args.use_segments, args.segment_lengths,
                                   args.num_loops, args.repeat_type,
-                                  with_scale=args.odometry_mode == vslam.Odometry.OdometryMode.Mono)
+                                  with_scale=args.odometry_mode == 'mono')
 
     suffix = "_refined" if refined_focal is not None and refined_principal is not None else ""
     plot_trajectory_path = None
@@ -630,7 +538,7 @@ def track(args: argparse.Namespace,
         if not args.output_dir:
             print("No output directory provided, skipping output tracker data saving")
             return tracker_results
-        if tracker.odom_cfg.enable_final_landmarks_export:
+        if tracker.enable_final_landmarks_export:
             os.makedirs(os.path.join(args.output_dir, "output_tracker_data"), exist_ok=True)
             output_data_path = os.path.join(args.output_dir, "output_tracker_data",
                                             f"{args.sequence_title}{suffix}.npy")

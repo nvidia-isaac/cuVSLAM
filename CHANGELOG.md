@@ -2,8 +2,37 @@
 
 ## Unreleased
 
+Parameters replace the configuration structs: every tunable value has one key, one default and one storage place,
+and `Odometry`, `Slam` and `Tracker` take a list of keys and values instead of `Config`. The C++ tools no longer use
+gflags.
+
+### Added
+
+- A parameter registry. Every tunable value has a key whose first segment names its component, such as
+  `odometry.odometry_mode`, `odometry.sof.num_desired_tracks` or `slam.max_pose_graph_nodes`. After the component come
+  its groups, such as `sof` for the feature tracker, then the member's C++ name, with no aliases. `SetParams()` and
+  `GetParams()` change and read them; `SetParams()` changes only dynamic parameters:
+  `odometry.sof.num_desired_tracks`, `odometry.kf.survivor_from_last`, `odometry.kf.max_timedelta_between_kfs_s`,
+  `odometry.sba.*` except `async` and `num_inertial_fixed_sba_frames`, and `odometry.sm.*`. `ResolveParams()` merges
+  the `"params"` object of an EDEX header or a dataset .cfg file, JSON profiles and `key=value` strings, and rejects a
+  dataset file that sets an output location, `odometry.debug_dump_directory` or `slam.map_path`; `GetParamSchema()`
+  describes every key. Python has the same calls: `params`, `set_params`, `get_params`, `cuvslam.resolve_params()`,
+  `cuvslam.param_schema()`, and `cuvslam.utils.add_param_arguments()` for the tools' `--profile`, `--set` and
+  `--help-params` options
+- A debug dump writes the odometry parameters into its EDEX header, except its own directory, so `ResolveParams()`
+  with the dump restores the odometry settings of the run. The SLAM parameters are not written
+
 ### Changed
 
+- `Odometry(rig, params)`, `Slam(rig, primary_cameras, params)`, `Tracker(rig, mode, params)` and
+  `VprVocabularyBuilder(params)` replace the constructors that took `Odometry::Config`, `Slam::Config` and
+  `Slam::VprSettings`; Python takes a dict, such as `{"odometry.odometry_mode": "inertial"}`
+- `Tracker`'s mode now sets `odometry.sba.async` and `slam.reproduce_mode` instead of checking configs against it; params
+  that contradict the mode are rejected, and `slam.*` keys are ignored in the odometry-only modes
+- The C++ tools take `--key=value` or `--key value` and `--set KEY=VALUE` for library parameters; `--help` lists a
+  tool's options and `--help-params` the parameters. `cuvslam_api_launcher` drops its `-cfg_*` and `-debug_dump` flags,
+  for example `-cfg_odom_mode 3` is now `--set odometry.odometry_mode=mono` and `-cfg_enable_slam` is `--enable_slam`.
+  `cuvslam_api_test` reads its dataset folder from `CUVSLAM_API_TEST_DATA_FOLDER`
 - The C++ archives and the Python wheels no longer ship the AnyLoc ONNX model and its reference arrays, which made up
   59 MB of each package. `cuvslam.build_anyloc_engine()` and the archives' `share/cuvslam/anyloc/build_anyloc_engine.sh`
   download the pinned DINOv2 source and checkpoint and export the model on the host before they build the engine,
@@ -12,6 +41,37 @@
 - Building the AnyLoc engine from source runs the same script and needs uv instead of a Python 3.10 to 3.12 with the
   venv module. `CUVSLAM_ANYLOC_PYTHON` and `CUVSLAM_DINOV2_CHECKPOINT` are gone: without network access, put the
   downloads into the build tree's `anyloc/`
+
+### Removed
+
+- `Odometry::Config`, `Odometry::OdometryMode`, `Odometry::MulticameraMode`, `Odometry::RGBDSettings`,
+  `Odometry::MultisensorSettings`, `Slam::Config`, `Slam::VprSettings`, `Slam::LoopClosureMode` and their Python
+  classes. Most fields became the keys of the same names, such as `odometry.use_gpu` or `slam.map_path`; these
+  have new names:
+  - `async_sba` is `odometry.sba.async`, `use_motion_model` is `odometry.use_prediction`
+  - `use_denoising` is `odometry.sof.box3_prefilter`; `rectified_stereo_camera`, `multicam_mode`, `min_depth` and
+    `max_depth` are under `odometry.sof.`
+  - `sync_mode` is `slam.reproduce_mode`, `max_map_size` is `slam.max_pose_graph_nodes`
+  - `map_cell_size` and `max_landmarks_in_cell` are `slam.spatial_index_options.cell_size` and
+    `slam.spatial_index_options.max_landmarks_in_cell`; `pose_graph_optimizer` is `slam.pgo_options.type`
+  - `use_vpr` is `slam.vpr_options.enabled`; the `vpr_settings` fields are under `slam.vpr_options.`, with
+    `vocabulary_min_keyframes` and `vocabulary_max_keyframes` as `min_training_keyframes` and `max_training_keyframes`
+  - `loop_closure_mode` is `slam.loop_closure_solver_type`, and its `lsi` value is `two_steps_easy`
+- `cuvslam::internal::Internals`, the `internals` argument of `Odometry::Track()`, `cuvslam2_internal.h`,
+  `Odometry::ApplyPersistentInternalParameters()` and Python `Odometry.Internals`, `Odometry.apply_expert_parameters`
+  and `cuvslam.utils.load_internals_from_file`. Use `params` and `SetParams()`. The per-frame keyframe override
+  `kf_override_frame_selection` is gone without a replacement
+- The Python YAML loaders in `cuvslam.utils` and the package's pyyaml dependency; use JSON profiles with
+  `cuvslam.resolve_params()`
+- The gflags dependency, and the flags of the C++ tools that duplicated library parameters, such as
+  `--num_desired_tracks` or `--expert_sba_*`; use `--set`
+
+### Fixed
+
+- `Odometry::Track()` replaced the rig's image borders and the denoising setting with defaults on every frame, so
+  features were selected inside the borders
+- Lowering `odometry.sof.num_desired_tracks` below the number of live tracks no longer underflows the number of
+  tracks to select
 
 ## [18.0.0] - 2026-11-13
 

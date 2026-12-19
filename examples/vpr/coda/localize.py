@@ -19,13 +19,13 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 import cuvslam as vslam
-from vpr_utils import FRAME_NS, MAP_PATH, coda_frames, ground_truth, slam_config
+from vpr_utils import FRAME_NS, MAP_PATH, coda_frames, ground_truth, slam_params
 
 RIGHT_PLACE_M = 10  # a place mapped this close to the frame is the right one, as cuvslam_vpr_reporter counts it
 
 mapped, queried = ground_truth(0), ground_truth(5)
 rig, frames = coda_frames(5, step=50)  # every 5 seconds at 10 fps
-config = slam_config(sync_mode=True)
+params = {**slam_params(), 'slam.reproduce_mode': True}
 # Without a guess pose the radii are unused; the steps refine the pose around each recognized place
 settings = vslam.Slam.LocalizationSettings(horizontal_search_radius=8., vertical_search_radius=2.,
                                            horizontal_step=0.5, vertical_step=0.2, angular_step_rads=0.03)
@@ -53,7 +53,7 @@ for timestamp, images in frames:
                 offset = node[:, :3].T @ (query[:, 3] - node[:, 3])
                 reference = Rotation.from_quat(found.pose.rotation).apply(offset) + found.pose.translation
     # A new session for each try: nothing tracked, no prior pose, nothing kept from the previous try
-    slam = vslam.Slam(rig, [0], config)
+    slam = vslam.Slam(rig, [0], params)
     request = slam.localize_in_map(MAP_PATH, timestamp, None, images, settings)
     pose = request.result()
     tries += 1

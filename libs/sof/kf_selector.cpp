@@ -93,17 +93,6 @@ bool KFSelector::select(const TracksVector& cur_frame_tracks, const int64_t curr
   TRACE_EVENT ev = profiler_domain_.trace_event("KFSelector::select()", profiler_color_);
   assert(IsSorted(cur_frame_tracks));
 
-  // kf_override_frame_selection is applied here for multicamera, where the keyframe decision is a
-  // single global one. The mono path applies the same override in MonoSOFBase::SelectKeyframe
-  // (guarded by is_mono_mode); the two are mutually exclusive — multicamera constructs
-  // MonoSOFFrameSettings with is_mono_mode=false so the per-camera MonoSOF never double-applies it.
-  if (const std::optional<bool> override_frame_selection = kf_settings.override_frame_selection) {
-    if (*override_frame_selection) {
-      first_kf_selected_ = true;
-    }
-    return *override_frame_selection;
-  }
-
   if (!first_kf_selected_) {
     first_kf_selected_ = true;  // first frame is always keyframe
     return true;                // all tracks are dead, need new keyframe ASAP
@@ -116,14 +105,14 @@ bool KFSelector::select(const TracksVector& cur_frame_tracks, const int64_t curr
 
   assert(CalcNSurvivors(last_kf_tracks, cur_frame_tracks) == n_survivors_from_last);
 
-  if (CalcSurvivorTracksPercentage(last_kf_tracks, n_survivors_from_last) < kf_settings.survivor_from_last) {
+  if (CalcSurvivorTracksPercentage(last_kf_tracks, n_survivors_from_last) < kf_settings.survivor_from_last.Get()) {
     return true;
   }
 
   // Even if there are no significant changes in the tracks,
   // it's necessary to force  keyframe selection after a certain time duration
   // to deal with the stationary cases
-  if (current_timestamp_ns - last_kf_timestamp > kf_settings.max_timedelta_between_kfs_s * 1e9) {
+  if (current_timestamp_ns - last_kf_timestamp > kf_settings.max_timedelta_between_kfs_s.Get() * 1e9) {
     return true;
   }
 

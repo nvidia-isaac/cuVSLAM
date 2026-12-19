@@ -25,10 +25,6 @@
 #include "sof/sof.h"
 #include "sof/sof_config.h"
 
-namespace cuvslam::odom {
-struct KeyFrameSettings;
-}
-
 namespace cuvslam::sof {
 
 struct ImageAndSource {
@@ -40,9 +36,6 @@ struct ImageAndSource {
 
 struct MonoSOFFrameSettings {
   const Settings& sof;
-  const odom::KeyFrameSettings& kf;
-  // Multicamera uses MonoSOF for per-camera feature tracking; its keyframe decision is global.
-  bool is_mono_mode = true;
 };
 
 enum FrameState { None, Key };

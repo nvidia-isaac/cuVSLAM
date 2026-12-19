@@ -11,11 +11,11 @@ Running PyCuVSLAM in Mono-Depth tracking mode requires synchronized rectified de
 - **Images**: must be grayscale or RGB with format `uint8`
 - **Depth maps**: must be represented as `uint16`
 
-To initialize the PyCuVSLAM tracker, set `odometry_mode` to `Odometry.OdometryMode.RGBD` and configure depth settings via `Odometry.RGBDSettings` with the following parameters:
+To initialize the PyCuVSLAM tracker, set `odometry.odometry_mode` to `rgbd` and configure depth settings with the following parameters:
 
-- `depth_scale_factor`: defines the mapping between pixel values and real-world depth values
-- `depth_camera_id`: the camera index in the camera rig providing the visual image corresponding to the depth map
-- `enable_depth_stereo_tracking`: enables the use of the visual camera from the monocular-depth setup as part of a stereo pair, providing additional input data to the RGBD tracker. For more details, see the example for the [ZED camera](../zed/live/README.md#monocular-depth--stereo-visual-odometry)
+- `odometry.rgbd_settings.depth_scale_factor`: defines the mapping between pixel values and real-world depth values
+- `odometry.rgbd_settings.depth_camera_id`: the camera index in the camera rig providing the visual image corresponding to the depth map
+- `odometry.rgbd_settings.enable_depth_stereo_tracking`: enables the use of the visual camera from the monocular-depth setup as part of a stereo pair, providing additional input data to the RGBD tracker. For more details, see the example for the [ZED camera](../zed/live/README.md#monocular-depth--stereo-visual-odometry)
 
 ## Masking Regions to Prevent Feature Selection
 

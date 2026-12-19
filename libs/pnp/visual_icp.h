@@ -30,6 +30,7 @@
 #include "cuda_modules/gradient_pyramid.h"
 #include "cuda_modules/icp_tools.h"
 #include "cuda_modules/image_pyramid.h"
+#include "params/field.h"
 #include "pipelines/track.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_enable.h"
@@ -63,6 +64,46 @@ struct ICPSettings {
 
   float blending_alpha = 0.8f;
 };
+
+inline constexpr params::FieldInfo kICPSettingsFields[] = {
+    params::Field<&ICPSettings::lambda>("lambda")
+        .Range(0, 1e6)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Levenberg-Marquardt damping factor."),
+    params::Field<&ICPSettings::huber_vis>("huber_vis")
+        .Range(0, 1e6)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Huber robustifier scale for visual reprojection residuals."),
+    params::Field<&ICPSettings::huber_depth>("huber_depth")
+        .Range(0, 1e6)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Huber robustifier scale for depth ICP residuals."),
+    params::Field<&ICPSettings::max_iteration>("max_iteration")
+        .Range(0, 1000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Maximum Levenberg-Marquardt iterations without a depth pyramid, that is pure visual."),
+    params::Field<&ICPSettings::verbose>("verbose").Tier(params::Tier::kDeveloper).Doc("Logs solver details."),
+    params::Field<&ICPSettings::cost_thresh>("cost_thresh")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Convergence threshold: the cost must not exceed the initial cost."),
+    params::Field<&ICPSettings::min_scale_level>("min_scale_level")
+        .Range(0, 16)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Finest pyramid level to process; 0 is full resolution."),
+    params::Field<&ICPSettings::max_scale_level>("max_scale_level")
+        .Range(0, 16)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Coarsest pyramid level to start from; levels run from it down to min_scale_level."),
+    params::Field<&ICPSettings::num_iters_per_scale>("num_iters_per_scale")
+        .Range(0, 1000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Levenberg-Marquardt iterations per pyramid level when depth is available."),
+    params::Field<&ICPSettings::blending_alpha>("blending_alpha")
+        .Range(0, 1)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Weight of the visual residuals against the depth ICP residuals, which get 1 - alpha."),
+};
+static_assert(params::FieldCount<ICPSettings>() == std::size(kICPSettingsFields));
 
 class VisualICP {
 public:

@@ -335,32 +335,25 @@ def _open_sequence(sequence_dir: str, pair: VprPair):
     return reader
 
 
-def _odometry_config(vslam):
-    """Odometry configuration for the map pass."""
-    cfg = vslam.Odometry.Config()
-    # cuvslam_tracker's defaults.
-    cfg.multicam_mode = vslam.Odometry.MulticameraMode.Performance
-    cfg.max_frame_delta_s = 0.1
-    # OdometryWithSlamOffline needs sync SBA; SLAM needs the exports to make keyframes.
-    cfg.async_sba = False
-    cfg.enable_observations_export = True
-    cfg.enable_landmarks_export = True
-    return cfg
+def _tracker_params(args: argparse.Namespace) -> dict:
+    """Parameters of the map pass: SLAM with place recognition.
 
-
-def _slam_config(vslam, args: argparse.Namespace):
-    """SLAM config with place recognition."""
-    cfg = vslam.Slam.Config()
-    cfg.sync_mode = True
-    cfg.max_map_size = 0
-    cfg.use_vpr = True
+    OdometryWithSlamOffline sets sync SBA and sync SLAM, and turns on the exports SLAM needs to make keyframes.
+    """
+    params = {
+        # cuvslam_tracker's defaults.
+        "odometry.sof.multicam_mode": "performance",
+        "odometry.max_frame_delta_s": 0.1,
+        "slam.max_pose_graph_nodes": 0,
+        "slam.vpr_options.enabled": True,
+    }
     if args.vpr_score_threshold is not None:
-        cfg.vpr_settings.score_threshold = args.vpr_score_threshold
+        params["slam.vpr_options.score_threshold"] = args.vpr_score_threshold
     if args.vpr_model_path:
-        cfg.vpr_settings.model_path = args.vpr_model_path
+        params["slam.vpr_options.model_path"] = args.vpr_model_path
     if args.vpr_vocabulary_path:
-        cfg.vpr_settings.vocabulary_path = args.vpr_vocabulary_path
-    return cfg
+        params["slam.vpr_options.vocabulary_path"] = args.vpr_vocabulary_path
+    return params
 
 
 def _rig_pose(odom_pose, slam_pose):
@@ -441,7 +434,7 @@ class _MapQuerier:
         # sync_mode answers before returning, so no answer is a bug, not a frame to skip.
         if not request.done():
             raise RuntimeError(f"recognize_place_by_frame returned before answering frame {frame_id}; "
-                               "the reporter needs Slam.Config.sync_mode to collect its result")
+                               "the reporter needs slam.reproduce_mode to collect its result")
         place, error_message = request.result(), request.error_message
         if place is None and error_message == _NO_MATCH:
             self.hits.append(_QueryHit(frame_index=frame_id, found=False, node_id=0, score=0.0, timestamp_ns=0,
@@ -476,9 +469,7 @@ def _build_vpr_map(pair: VprPair, args: argparse.Namespace, map_dir: str) -> tup
     vslam = _load_cuvslam()
 
     reader = _open_sequence(pair.map_sequence, pair)
-    odom_cfg = _odometry_config(vslam)
-    slam_cfg = _slam_config(vslam, args)
-    tracker = vslam.Tracker(reader.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+    tracker = vslam.Tracker(reader.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, _tracker_params(args))
 
     builder = _MapBuilder(tracker, args.frame_limit)
     try:
@@ -496,7 +487,7 @@ def _build_vpr_map(pair: VprPair, args: argparse.Namespace, map_dir: str) -> tup
     save = tracker.slam.save_map(map_dir)
     if not save.done():
         raise RuntimeError(f"save_map returned before saving the map to {map_dir}; "
-                           "the reporter needs Slam.Config.sync_mode to know whether it worked")
+                           "the reporter needs slam.reproduce_mode to know whether it worked")
     if not save.result():
         raise RuntimeError(f"Failed to write the map to {map_dir}")
 

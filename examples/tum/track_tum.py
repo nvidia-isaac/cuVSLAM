@@ -85,22 +85,17 @@ camera.border_bottom = 20
 camera.border_left = 10
 camera.border_right = 50
 
-# Set up RGBD settings
-rgbd_settings = cuvslam.Odometry.RGBDSettings()
-rgbd_settings.depth_scale_factor = config_data['depth_camera']['scale']
-rgbd_settings.depth_camera_id = 0
-rgbd_settings.enable_depth_stereo_tracking = False
-
-# Configure tracker
-odom_cfg = cuvslam.Odometry.Config(
-    async_sba=True,
-    enable_final_landmarks_export=True,
-    odometry_mode=cuvslam.Odometry.OdometryMode.RGBD,
-    rgbd_settings=rgbd_settings
-)
+# Configure tracker and RGBD settings
+params = {
+    "odometry.enable_final_landmarks_export": True,
+    "odometry.odometry_mode": "rgbd",
+    "odometry.rgbd_settings.depth_scale_factor": config_data['depth_camera']['scale'],
+    "odometry.rgbd_settings.depth_camera_id": 0,
+    "odometry.rgbd_settings.enable_depth_stereo_tracking": False
+}
 
 # Initialize tracker
-tracker = cuvslam.Tracker(cuvslam.Rig([camera]), cuvslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+tracker = cuvslam.Tracker(cuvslam.Rig([camera]), cuvslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
 frame_id = 0
 prev_timestamp = None

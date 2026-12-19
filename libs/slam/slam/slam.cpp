@@ -375,11 +375,11 @@ bool LocalizerAndMapper::AttachToNewDatabaseSaveMapAndDetach(const std::string& 
 bool LocalizerAndMapper::FlushMapToDatabase() {
   if (!map_.database_ || map_.database_->IsReadOnly()) {
     SlamStderr(
-        "FlushMap needs a map that the session writes in place: Slam::Config::map_path, or LocalizeInMap with "
+        "FlushMap needs a map that the session writes in place: slam.map_path, or LocalizeInMap with "
         "attach.\n");
     return false;
   }
-  ReduceKeyframes();  // as after every batch, so the file has no more nodes than max_map_size
+  ReduceKeyframes();  // as after every batch, so the file has no more nodes than max_pose_graph_nodes
   bool flushed = map_.landmarks_spatial_index_->FlushToDatabase(map_.pose_graph_hypothesis_);
   flushed &= map_.pose_graph_.PutToDatabase(map_.database_.get());
   flushed &= map_.pose_graph_hypothesis_.PutToDatabase(map_.database_.get());

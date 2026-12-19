@@ -112,20 +112,23 @@ repair it with.
 Tune whatever cuVSLAM exposes. `run-sequence` passes these through rather than
 offering a fixed pair of presets, so the choice is the caller's:
 
-- Sensor mode (`Odometry.Config.odometry_mode`): `Mono`, `Multicamera` for stereo
-  and larger camera rigs, `Inertial` to fuse an IMU, `RGBD` for depth input, or
-  `Multisensor`. Which apply depends on what the recording actually contains.
+- Sensor mode (`odometry.odometry_mode`): `mono`, `multicamera` for stereo
+  and larger camera rigs, `inertial` to fuse an IMU, `rgbd` for depth input, or
+  `multisensor`. Which apply depends on what the recording actually contains.
 - Tracker mode: `OdometryOnly*` or `OdometryWithSlam*`, each offline or realtime.
   The original run must have used an `OdometryWithSlam*` mode, since odometry
-  alone saves no map; the replay only has to produce a trajectory.
-- Solver and SLAM settings: `async_sba`, `use_motion_model`, `use_denoising`,
-  `rectified_stereo_camera`, and `sync_mode`, `map_cell_size`,
-  `max_landmarks_distance`, `planar_constraints`.
+  alone saves no map; the replay only has to produce a trajectory. The tracker
+  mode sets `odometry.sba.async` and `slam.reproduce_mode`.
+- Solver and SLAM settings: `odometry.use_prediction`, `odometry.sof.box3_prefilter`,
+  `odometry.sof.rectified_stereo_camera`, and `slam.spatial_index_options.cell_size`,
+  `slam.max_landmarks_distance`, `slam.planar_constraints`. `cuvslam.param_help()`
+  lists them all.
 
-`--odometry-mode` and `--tracker-mode` take the enum names above; `--odometry` and
-`--slam` take repeatable `key=value` overrides on the two config structs. An
+`--odometry-mode` takes the sensor modes above in any case, and `--tracker-mode` the
+`cuvslam.Tracker.Mode` names; `--odometry` and `--slam` take repeatable `key=value`
+values of the `odometry.*` and `slam.*` parameters, without the prefix. An
 unknown key or an uncoercible value is an error, so a typo cannot pass for a run
-that honoured it. Each session records the configuration it actually used in its
+that honoured it. Each session records the parameters it actually used in its
 `summary.json`. `--mode stereo|inertial` remains as shorthand for the two the
 example uses.
 
@@ -147,14 +150,14 @@ export DATASET="/path/to/dataset/sequence"
 mkdir -p "$CUVSLAM_EXPERIMENT_DIR"
 
 cuvslam_map_repair run-sequence "$DATASET" \
-    "$CUVSLAM_EXPERIMENT_DIR/baseline" --odometry-mode Multicamera
+    "$CUVSLAM_EXPERIMENT_DIR/baseline" --odometry-mode multicamera
 cuvslam_map_repair run-sequence "$DATASET" \
-    "$CUVSLAM_EXPERIMENT_DIR/replay_inertial" --odometry-mode Inertial
+    "$CUVSLAM_EXPERIMENT_DIR/replay_inertial" --odometry-mode inertial
 ```
 
 Both default to `OdometryWithSlamOffline`, since the baseline has to save a map.
 The runner pairs cameras by exact timestamp and delivers IMU samples before
-images with the same timestamp for `Inertial` and for `Multisensor` with an IMU
+images with the same timestamp for `inertial` and for `multisensor` with an IMU
 in the rig. `summary.json` records the number of delivered IMU samples.
 It waits for the map save to finish before exporting the trajectory; `--save-timeout`
 sets the wait limit in seconds (default 300), including in realtime tracker mode.

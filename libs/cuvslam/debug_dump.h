@@ -17,11 +17,17 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include "cuvslam/cuvslam2.h"
+#include "odometry/svo_config.h"
 
 namespace cuvslam {
 
-void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, const Odometry::Config& cfg);
+// Writes the rig and the odometry parameters into the EDEX header of a dump; the header's "params" object holds them.
+void DumpConfiguration(const std::string& input_dump_root_dir, const Rig& rig, const odom::Settings& settings,
+                       const std::vector<ParamValue>& params);
 
 void DumpTrackCall(const std::string& input_dump_root_dir, size_t frame_id, const std::vector<Image>& images,
                    const std::vector<Image>& masks = {}, const std::vector<Image>& depths = {});

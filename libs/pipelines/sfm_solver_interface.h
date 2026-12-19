@@ -36,17 +36,16 @@ namespace cuvslam::pipelines {
 
 using MulticamObservations = sof::MulticamObservations;
 
-// Solver-level per-frame settings. Contains the subset of per-frame overrides
-// that are consumed inside solveNextFrame. Extend this struct (rather than
-// adding more parameters to solveNextFrame) when new solver-level knobs are needed.
+// The live solver settings, owned by the odometry's Settings. solveNextFrame reads the dynamic ones on each frame.
+// Extend this struct, rather than adding parameters to solveNextFrame, when the solver needs more settings.
 struct SolverPerFrameSettings {
-  sba::Settings sba;
-  StateMachineSettings sm;
-  pnp::PNPSettings vo_pnp;
-  pnp::PNPSettings inertial_stereo_pnp = pnp::PNPSettings::InertialSettings();
-  InertialPnPSettings imu_pnp;
+  const sba::Settings& sba;
+  const StateMachineSettings& sm;
+  const pnp::PNPSettings& vo_pnp;
+  const pnp::PNPSettings& inertial_stereo_pnp;
+  const InertialPnPSettings& imu_pnp;
 #ifdef USE_CUDA
-  pnp::ICPSettings icp;
+  const pnp::ICPSettings& icp;
 #endif
 };
 

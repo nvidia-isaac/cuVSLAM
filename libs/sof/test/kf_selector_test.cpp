@@ -40,28 +40,6 @@ cuvslam::sof::TracksVector MakeTracks(size_t count) {
   return tracks;
 }
 
-cuvslam::odom::KeyFrameSettings ForcedSettings(bool frame_is_keyframe) {
-  cuvslam::odom::KeyFrameSettings settings;
-  settings.override_frame_selection = frame_is_keyframe;
-  return settings;
-}
-
-bool HaveNoCommonTrackIds(const cuvslam::sof::TracksVector& lhs, const cuvslam::sof::TracksVector& rhs) {
-  auto lhs_it = lhs.cbegin();
-  auto rhs_it = rhs.cbegin();
-  while (lhs_it != lhs.cend() && rhs_it != rhs.cend()) {
-    if (lhs_it->id() == rhs_it->id()) {
-      return false;
-    }
-    if (lhs_it->id() < rhs_it->id()) {
-      ++lhs_it;
-    } else {
-      ++rhs_it;
-    }
-  }
-  return true;
-}
-
 }  // namespace
 
 TEST(KFSelector, DefaultAutomaticSelectionStillSelectsFirstFrameOnly) {
@@ -77,50 +55,9 @@ TEST(KFSelector, DefaultAutomaticSelectionStillSelectsFirstFrameOnly) {
   EXPECT_FALSE(selector.select(current_tracks, 1, last_kf_tracks, 0, settings));
 }
 
-TEST(KFSelector, ForcedKeyframeSkipsAutomaticChecks) {
+// The time rule reads the live max_timedelta_between_kfs_s, so a change applies from the next frame.
+TEST(KFSelector, MaxTimeRuleSelectsAKeyframe) {
   cuvslam::odom::KeyFrameSettings settings;
-  cuvslam::sof::KFSelector selector(settings);
-  const cuvslam::sof::TracksVector empty_tracks;
-  const auto last_kf_tracks = MakeTracks(50);
-
-  EXPECT_TRUE(selector.select(last_kf_tracks, 0, empty_tracks, 0, settings));
-
-  const auto current_tracks = last_kf_tracks;
-  EXPECT_TRUE(selector.select(current_tracks, 1, last_kf_tracks, 0, ForcedSettings(true)));
-  EXPECT_TRUE(selector.first_kf_selected());
-}
-
-TEST(KFSelector, ForcedNonKeyframeCanSkipFirstFrameSelection) {
-  cuvslam::odom::KeyFrameSettings settings;
-  cuvslam::sof::KFSelector selector(settings);
-  const cuvslam::sof::TracksVector empty_tracks;
-  const auto current_tracks = MakeTracks(50);
-
-  EXPECT_FALSE(selector.select(current_tracks, 0, empty_tracks, 0, ForcedSettings(false)));
-  EXPECT_FALSE(selector.first_kf_selected());
-
-  EXPECT_TRUE(selector.select(current_tracks, 1, empty_tracks, 0, settings));
-}
-
-TEST(KFSelector, ForcedNonKeyframeSkipsZeroSurvivorAndNextAutomaticFrameUsesPreviousKeyframe) {
-  cuvslam::odom::KeyFrameSettings settings;
-  cuvslam::sof::KFSelector selector(settings);
-  const cuvslam::sof::TracksVector empty_tracks;
-  const auto last_kf_tracks = MakeTracks(50);
-  // A fresh MakeTracks() call creates a disjoint track-id range, so current_tracks has zero survivors
-  // relative to last_kf_tracks when automatic selection resumes below.
-  const auto current_tracks = MakeTracks(50);
-
-  EXPECT_TRUE(HaveNoCommonTrackIds(last_kf_tracks, current_tracks));
-  EXPECT_TRUE(selector.select(last_kf_tracks, 0, empty_tracks, 0, settings));
-  EXPECT_FALSE(selector.select(current_tracks, 1, last_kf_tracks, 0, ForcedSettings(false)));
-
-  EXPECT_TRUE(selector.select(current_tracks, 2, last_kf_tracks, 0, settings));
-}
-
-TEST(KFSelector, ForcedNonKeyframeSkipsMaxTimeRule) {
-  cuvslam::odom::KeyFrameSettings settings;
-  settings.max_timedelta_between_kfs_s = 1;
   cuvslam::sof::KFSelector selector(settings);
   const cuvslam::sof::TracksVector empty_tracks;
   const auto last_kf_tracks = MakeTracks(50);
@@ -129,7 +66,8 @@ TEST(KFSelector, ForcedNonKeyframeSkipsMaxTimeRule) {
   EXPECT_TRUE(selector.select(last_kf_tracks, 0, empty_tracks, 0, settings));
 
   constexpr int64_t kLateTimestampNs = 2'000'000'001;
-  EXPECT_FALSE(selector.select(current_tracks, kLateTimestampNs, last_kf_tracks, 0, ForcedSettings(false)));
+  EXPECT_FALSE(selector.select(current_tracks, kLateTimestampNs, last_kf_tracks, 0, settings));
+  settings.max_timedelta_between_kfs_s.Set(1);
   EXPECT_TRUE(selector.select(current_tracks, kLateTimestampNs, last_kf_tracks, 0, settings));
 }
 

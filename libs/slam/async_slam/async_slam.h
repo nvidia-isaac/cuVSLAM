@@ -18,7 +18,6 @@
 #pragma once
 
 #include <functional>
-#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -30,6 +29,7 @@
 #include "common/thread_safe_queue.h"
 #include "cuvslam/cuvslam2.h"
 #include "odometry/ivisual_odometry.h"
+#include "params/field.h"
 #include "slam/async_slam/tail.h"
 #include "slam/localizer/localizer.h"
 #include "slam/slam/loop_closure_solver/iloop_closure_solver.h"
@@ -40,12 +40,18 @@
 
 namespace cuvslam::slam {
 
+// Every value of one SLAM, in one place: the slam.* parameters. AsyncSlam keeps it; Slam fills it from params. The
+// defaults are the public API's.
 struct AsyncSlamOptions {
   std::string map_path;  // if non-empty, connect to LMDB at this path
+#ifdef USE_CUDA
   bool use_gpu = true;
-  bool reproduce_mode = true;            // allow to repeat results: ransac.seed(0), sync=true
+#else
+  bool use_gpu = false;
+#endif
+  bool reproduce_mode = false;           // allow to repeat results: ransac.seed(0), sync=true
   bool pose_for_frame_required = false;  // set true for calling GetPoseForFrame()
-  int max_pose_graph_nodes = 0;          // SLAM: limit of the node count in the pose graph
+  int max_pose_graph_nodes = 300;        // SLAM: limit of the node count in the pose graph; 0 means no limit
   uint64_t throttling_time_ms = 0;
   uint64_t retention_time_ms = 5000;
   // Length of the SLAM input queue at which a warning is printed because SLAM falls behind odometry.
@@ -53,11 +59,76 @@ struct AsyncSlamOptions {
   uint32_t delay_warning_queue_size = 10;
   PoseGraphOptimizerOptions pgo_options;
   SpatialIndexOptions spatial_index_options;
-  float max_landmarks_distance = std::numeric_limits<float>::max();
+  float max_landmarks_distance = 100.f;
   LoopClosureSolverType loop_closure_solver_type = LoopClosureSolverType::kTwoStepsEasy;
   bool planar_constraints = false;
   vpr::VprOptions vpr_options;  // visual place recognition
+  // Builds the map from ground truth poses: no loop closure and no pose graph optimization, so every node is kept.
+  bool gt_align_mode = false;
+  bool enable_reading_internals = false;  // read by Slam, which creates the views
 };
+
+inline constexpr params::EnumName kLoopClosureSolverTypeNames[] = {
+    {"dummy", static_cast<int64_t>(LoopClosureSolverType::kDummy)},
+    {"simple", static_cast<int64_t>(LoopClosureSolverType::kSimple)},
+    {"simple_point", static_cast<int64_t>(LoopClosureSolverType::kSimplePoint)},
+    {"two_steps_easy", static_cast<int64_t>(LoopClosureSolverType::kTwoStepsEasy)},
+    {"vpr", static_cast<int64_t>(LoopClosureSolverType::kVpr)},
+};
+
+inline constexpr params::FieldInfo kAsyncSlamOptionsFields[] = {
+    params::Field<&AsyncSlamOptions::map_path>("map_path")
+        .OutputPath()
+        .Tier(params::Tier::kPublic)
+        .Doc("Keeps the map on disk (LMDB) at this path, overwriting it; empty keeps it in memory."),
+    params::Field<&AsyncSlamOptions::use_gpu>("use_gpu")
+        .Tier(params::Tier::kPublic)
+        .Doc("Uses the GPU; needs a CUDA build."),
+    params::Field<&AsyncSlamOptions::reproduce_mode>("reproduce_mode")
+        .Tier(params::Tier::kPublic)
+        .Doc("Runs SLAM in the calling thread, so a run is reproducible."),
+    params::Derived<&AsyncSlamOptions::pose_for_frame_required>("Set by Slam, which localizes in maps."),
+    params::Field<&AsyncSlamOptions::max_pose_graph_nodes>("max_pose_graph_nodes")
+        .Range(0, 1e9)
+        .Tier(params::Tier::kPublic)
+        .Doc("Most poses in the pose graph; 0 means no limit."),
+    params::Field<&AsyncSlamOptions::throttling_time_ms>("throttling_time_ms")
+        .Unit("ms")
+        .Tier(params::Tier::kPublic)
+        .Doc("Shortest time between loop closures."),
+    params::Field<&AsyncSlamOptions::retention_time_ms>("retention_time_ms")
+        .Unit("ms")
+        .Tier(params::Tier::kPublic)
+        .Doc("How long the odometry history is kept for LocalizeInMap."),
+    params::Field<&AsyncSlamOptions::delay_warning_queue_size>("delay_warning_queue_size")
+        .Tier(params::Tier::kPublic)
+        .Doc("Length of the SLAM input queue at which SLAM warns that it falls behind."),
+    params::Group<&AsyncSlamOptions::pgo_options>("pgo_options", kPoseGraphOptimizerOptionsFields),
+    params::Group<&AsyncSlamOptions::spatial_index_options>("spatial_index_options", kSpatialIndexOptionsFields),
+    params::Field<&AsyncSlamOptions::max_landmarks_distance>("max_landmarks_distance")
+        .Range(0, 1e9)
+        .Unit("m")
+        .Tier(params::Tier::kPublic)
+        .Doc("Farthest landmark kept in the map."),
+    params::Field<&AsyncSlamOptions::loop_closure_solver_type>("loop_closure_solver_type")
+        .Names(kLoopClosureSolverTypeNames)
+        .Tier(params::Tier::kPublic)
+        .Doc("Where loop closure looks for revisited places: two_steps_easy searches the landmarks around the pose, "
+             "vpr the places that place recognition proposes and needs slam.vpr_options.enabled; the others are for "
+             "development."),
+    params::Field<&AsyncSlamOptions::planar_constraints>("planar_constraints")
+        .Tier(params::Tier::kPublic)
+        .Doc("Keeps the camera on a horizontal plane."),
+    params::Group<&AsyncSlamOptions::vpr_options>("vpr_options", vpr::kVprOptionsFields),
+    params::Field<&AsyncSlamOptions::gt_align_mode>("gt_align_mode")
+        .Tier(params::Tier::kPublic)
+        .Doc("Builds a map from ground truth poses; needs slam.reproduce_mode and slam.loop_closure_solver_type "
+             "two_steps_easy."),
+    params::Field<&AsyncSlamOptions::enable_reading_internals>("enable_reading_internals")
+        .Tier(params::Tier::kPublic)
+        .Doc("Enables reading the pose graph, loop closures and landmarks."),
+};
+static_assert(params::FieldCount<AsyncSlamOptions>() == std::size(kAsyncSlamOptionsFields));
 
 struct AsyncSlamLCTelemetry {
   uint64_t timestamp_ns = 0;                 // timestamp of these measurements (in microseconds)
@@ -86,6 +157,10 @@ public:
 
   // True on the background thread, where callbacks run. The destructor cannot run there, as it joins that thread.
   bool IsWorkerThread() const { return thread_.get_id() == std::this_thread::get_id(); }
+
+  // The settings this SLAM runs with: the single place of its slam.* values.
+  AsyncSlamOptions& Options() { return options_; }
+  const AsyncSlamOptions& Options() const { return options_; }
 
   void TrackResult(FrameId frameId, int64_t timestamp_ns, const odom::IVisualOdometry::VOFrameStat& stat,
                    const sof::Images& images, const Isometry3T& delta);
@@ -206,7 +281,7 @@ private:
   // --- Immutable after construction; read by both the caller's thread and the background worker thread ---
   const camera::Rig rig_;
   const std::vector<CameraId> cameras_;
-  const AsyncSlamOptions options_;
+  AsyncSlamOptions options_;
   const bool vpr_enabled_;
 
   // --- Accessed only from the caller's thread (e.g. TrackResult(), GetPoseForFrame() callers) ---

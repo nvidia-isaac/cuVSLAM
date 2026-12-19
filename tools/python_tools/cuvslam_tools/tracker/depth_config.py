@@ -16,13 +16,14 @@
 
 Deliberately free of ``import cuvslam``: the tools test suite installs this
 package without the binding, so keeping these rules here is what makes them
-testable. ``edex_reader`` turns a ``DepthDescription`` into the binding's
-``RGBDSettings`` or ``MultisensorSettings``.
+testable. ``edex_reader`` turns a ``DepthDescription`` into ``RgbdSettings`` or
+``MultisensorSettings``, which hold the ``odometry.rgbd_settings.*`` or
+``odometry.multisensor_settings.*`` parameter values.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping, Optional, Sequence
 
 # Depth stored as .npy holds meters, which the reader converts to millimeters on
@@ -37,6 +38,26 @@ class DepthDescription:
     camera_ids: tuple[int, ...]
     scale_factor: float
     enable_depth_stereo_tracking: bool
+
+
+@dataclass
+class RgbdSettings:
+    """The ``odometry.rgbd_settings.*`` values of an RGBD rig."""
+
+    depth_camera_id: int
+    depth_scale_factor: float = 1.0
+    enable_depth_stereo_tracking: bool = False
+
+
+@dataclass
+class MultisensorSettings:
+    """The ``odometry.multisensor_settings.*`` values of a Multisensor rig."""
+
+    depth_camera_ids: list[int] = field(default_factory=list)
+    depth_scale_factor: float = 1.0
+    # The parameter's default: MultisensorCameraLauncher forces the cross-camera tracks on
+    # regardless of the global flag.
+    enable_depth_stereo_tracking: bool = True
 
 
 def parse_depth_description(config_data) -> DepthDescription:

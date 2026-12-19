@@ -24,22 +24,6 @@
 #include <string_view>
 #include <unordered_set>
 
-#include "gflags/gflags.h"
-
-// FIG-shaping flags. The launcher owns these because every launcher that builds a FIG
-// (stereo, multi-camera, RGBD, multisensor, VIO) needs the same knobs and we want one
-// canonical set instead of per-launcher duplicates. The camera library itself stays free
-// of any gflags dependency: it consumes a plain camera::FigSettings struct supplied here.
-DEFINE_bool(allow_stereo_track_for_depth, false,
-            "Allow stereo 2D tracking between depth-aligned cameras and other cameras. "
-            "Read by every launcher that builds a FrustumIntersectionGraph.");
-DEFINE_string(fig_depth_camera_ids, "auto",
-              "Cameras supplying depth: 'auto' (rig advertisement via getCamerasWithDepth), "
-              "'none', or comma-separated ids (e.g. '0,2'). Used by every launcher to size the "
-              "FIG and to filter runtime depth ingestion.");
-
-DEFINE_int32(slam_camera, -1, "Select single camera for slam. If -1, all cameras will be used");
-
 namespace cuvslam::launcher {
 namespace {
 
@@ -91,15 +75,16 @@ std::vector<CameraId> ResolveDepthCameraIds(const ICameraRig& rig, std::string_v
 
 }  // namespace
 
-MultiCameraBaseLauncher::MultiCameraBaseLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings,
+MultiCameraBaseLauncher::MultiCameraBaseLauncher(ICameraRig& cameraRig, const Setup& setup,
                                                  bool auto_allow_stereo_track_for_depth)
-    : BaseLauncher(cameraRig, svo_settings) {
-  depth_ids_ = ResolveDepthCameraIds(cameraRig_, FLAGS_fig_depth_camera_ids);
+    : BaseLauncher(cameraRig, setup) {
+  depth_ids_ = ResolveDepthCameraIds(cameraRig_, setup_.options.fig_depth_camera_ids);
 
   camera::FigSettings fig_settings{
       /*.mode=*/svo_settings_.sof_settings.multicam_mode,
       /*.depth_ids=*/depth_ids_,
-      /*.allow_stereo_track_for_depth=*/FLAGS_allow_stereo_track_for_depth || auto_allow_stereo_track_for_depth,
+      /*.allow_stereo_track_for_depth=*/setup_.options.allow_stereo_track_for_depth ||
+          auto_allow_stereo_track_for_depth,
       /*.manual_setup=*/svo_settings_.sof_settings.multicam_setup,
   };
   fig = camera::FrustumIntersectionGraph(rig, fig_settings);
@@ -123,18 +108,18 @@ MultiCameraBaseLauncher::MultiCameraBaseLauncher(ICameraRig& cameraRig, const od
         " one stereo pair available.");
   }
 
-  if (FLAGS_slam_camera != -1) {
-    auto it = std::find(prim_cams.begin(), prim_cams.end(), FLAGS_slam_camera);
+  if (setup_.options.slam_camera != -1) {
+    auto it = std::find(prim_cams.begin(), prim_cams.end(), setup_.options.slam_camera);
     if (it == prim_cams.end()) {
       std::stringstream ss;
-      ss << "FLAGS_slam_camera must be one of: {";
+      ss << "--slam_camera must be one of: {";
       for (CameraId cam_id : prim_cams) {
         ss << static_cast<int>(cam_id) << " ";
       }
       ss << "}";
       throw std::runtime_error("Bad calibration. cuVSLAM is supposed to work with at least one stereo pair available.");
     }
-    assert(*it == FLAGS_slam_camera);
+    assert(*it == setup_.options.slam_camera);
     const CameraId manual_selected_slam_camera = *it;
     slam_cameras_ = {manual_selected_slam_camera};
   } else {

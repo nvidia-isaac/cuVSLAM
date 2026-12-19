@@ -18,37 +18,67 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <optional>
+#include <string_view>
+#include <vector>
 
 #include "Eigen/Dense"
-#include "gflags/gflags.h"
 #include "opencv2/core/eigen.hpp"
 #include "opencv2/opencv.hpp"
+#include "params/command_line.h"
 
 #include "camera_rig_edex/camera_rig_edex.h"
 #include "common/environment.h"
 #include "common/image_dropper.h"
 #include "edex/file_name_tools.h"
+#include "odometry/settings_command_line.h"
 #include "odometry/svo_config.h"
-#include "odometry/svo_config_gflags.h"
+#include "params/command_line.h"
+#include "params/schema.h"
 #include "sof/image_context.h"
 #include "sof/image_manager.h"
-#include "sof/sof_config_gflags.h"
 #include "sof/sof_create.h"
 #include "utils/image_transform.h"
 
-DEFINE_bool(use_gpu, true, "Use GPU");
-DEFINE_bool(store_raw_images, false, "Store PNG images");
-DEFINE_string(output, "", "Output folder");
-DEFINE_bool(show_cov, true, "Show covariances of observations");
+namespace {
 
-DEFINE_double(image_drop_rate, 0.0, "Image drop rate");
-DEFINE_string(image_drop_type, "steady", "Image dropping type: steady, normal, sticky");
+struct Options {
+  bool store_raw_images = false;
+  std::string output;
+  bool show_cov = true;
+  double image_drop_rate = 0.0;
+  std::string image_drop_type = "steady";
+  int32_t border_top = 0;
+  int32_t border_bottom = 0;
+  int32_t border_left = 0;
+  int32_t border_right = 0;
+  bool allow_stereo_track_for_depth = false;
+};
 
-// Local copy of the FIG-shaping flag. The launcher binaries declare their own copy in
-// libs/launcher/multi_camera_launcher_base.cpp; the visualizer doesn't link the launcher TU
-// and is a self-contained top-level binary, so we define it here directly.
-DEFINE_bool(allow_stereo_track_for_depth, false,
-            "Allow stereo 2D tracking between depth-aligned cameras and other cameras.");
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::store_raw_images>("store_raw_images").Doc("Store PNG images"),
+    cuvslam::params::Field<&Options::output>("output").Doc("Output folder"),
+    cuvslam::params::Field<&Options::show_cov>("show_cov").Doc("Show covariances of observations"),
+    cuvslam::params::Field<&Options::image_drop_rate>("image_drop_rate").Doc("Image drop rate"),
+    cuvslam::params::Field<&Options::image_drop_type>("image_drop_type")
+        .Doc("Image dropping type: steady, normal, sticky"),
+    cuvslam::params::Field<&Options::border_top>("border_top").Doc("Top border to ignore in pixels"),
+    cuvslam::params::Field<&Options::border_bottom>("border_bottom").Doc("Bottom border to ignore in pixels"),
+    cuvslam::params::Field<&Options::border_left>("border_left").Doc("Left border to ignore in pixels"),
+    cuvslam::params::Field<&Options::border_right>("border_right").Doc("Right border to ignore in pixels"),
+    cuvslam::params::Field<&Options::allow_stereo_track_for_depth>("allow_stereo_track_for_depth")
+        .Doc("Allow stereo 2D tracking between depth-aligned cameras and other cameras."),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
+
+// The image area to use, which the public API takes from the rig's cameras. The odometry parameters come from --set
+// and --profile, see --help-params.
+
+// The FIG-shaping option of the launcher; the visualizer doesn't link the launcher, so it has its own.
 
 using namespace cuvslam;
 
@@ -110,8 +140,8 @@ void LineIfExists(cv::InputOutputArray img, TrackId track_id, const Vector2T& or
   }
 }
 
-static void DoStereoTrack(const std::string& edexFile, std::string outputFolder, sof::Settings& sof_settings,
-                          odom::KeyFrameSettings& kf_settings) {
+static void DoStereoTrack(const std::string& edexFile, std::string outputFolder, bool use_gpu,
+                          sof::Settings& sof_settings, odom::KeyFrameSettings& kf_settings) {
   outputFolder += "stereo/";
 
   std::error_code ec;
@@ -138,12 +168,12 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
   // The visualizer only consumes legacy stereo edex datasets where camera 0 is the convention-
   // ally anchored reference camera, so we tag {0} as the depth-id set unconditionally. This
   // matches the pre-FigSettings refactor behavior and is intentional for this debug tool — if
-  // a future use case needs a configurable depth camera here, expose a `-cfg_depth_camera`
-  // flag and feed it into depth_ids below.
+  // a future use case needs a configurable depth camera here, add a depth camera option
+  // and feed it into depth_ids below.
   camera::FigSettings fig_settings{
       /*.mode=*/sof_settings.multicam_mode,
       /*.depth_ids=*/{0},
-      /*.allow_stereo_track_for_depth=*/FLAGS_allow_stereo_track_for_depth,
+      /*.allow_stereo_track_for_depth=*/g_options.allow_stereo_track_for_depth,
       /*.manual_setup=*/sof_settings.multicam_setup,
   };
   camera::FrustumIntersectionGraph fig(cam_rig, fig_settings);
@@ -160,7 +190,7 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
 
   sof::Implementation implementation = sof::Implementation::kCPU;
 #ifdef USE_CUDA
-  if (FLAGS_use_gpu) {
+  if (use_gpu) {
     implementation = sof::Implementation::kGPU;
   }
 #endif
@@ -200,7 +230,7 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
   }
 
   std::random_device dev;
-  auto drop = CreateImageDropper(ParseImageDropperType(FLAGS_image_drop_type), std::mt19937{dev()});
+  auto drop = CreateImageDropper(ParseImageDropperType(g_options.image_drop_type), std::mt19937{dev()});
 
   while (err != ErrorCode::E_Bounds) {
     err = rig.getFrame(curr_sources, curr_meta, masks_sources, depth_sources);
@@ -211,7 +241,7 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
       return;
     }
 
-    auto dropped_cams = drop->GetDroppedImages(FLAGS_image_drop_rate, rig.getCamerasNum());
+    auto dropped_cams = drop->GetDroppedImages(g_options.image_drop_rate, rig.getCamerasNum());
     for (const auto& cam_id : dropped_cams) {
       curr_sources[cam_id] = {};
     }
@@ -222,7 +252,7 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
     }
 
     if (!image_manager.is_initialized()) {
-      image_manager.init(curr_meta[0].shape, curr_sources.size() * 4, FLAGS_use_gpu);
+      image_manager.init(curr_meta[0].shape, curr_sources.size() * 4, use_gpu);
     }
 
     if (prev_image_ptrs.size() != curr_image_ptrs.size()) {
@@ -249,11 +279,8 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
 
     frameId = curr_meta[0].frame_id;
     std::cout << "Track frame " << frameId << std::endl;
-    odom::TrackPerFrameSettings per_frame_settings{};
-    per_frame_settings.sof = sof_settings;
-    per_frame_settings.kf = kf_settings;
     stereo_sof->trackNextFrame(curr_sources, curr_image_ptrs, prev_image_ptrs, masks_sources, Isometry3T::Identity(),
-                               tracks, frameState, per_frame_settings);
+                               tracks, frameState);
 
     std::unordered_map<CameraId, cv::Mat> drawings;
     for (CameraId cam = 0; cam < curr_sources.size(); ++cam) {
@@ -279,7 +306,7 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
         const Color& c = trackColors.at(track.id);
         const auto rgb = cv::Scalar{c.r, c.g, c.b};
         auto& intrinsics = *cam_rig.intrinsics[cam];
-        if (FLAGS_show_cov) {
+        if (g_options.show_cov) {
           DrawCovariance(drawings[cam], intrinsics, track, rgb);
         }
         Vector2T uv;
@@ -313,7 +340,7 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
       PutText(drawings[cam], std::to_string(frameId), {0, 24});  // left-top corner shifted down by font height
       cv::imshow("Camera " + std::to_string(cam), drawings[cam]);
       writers[cam].write(drawings[cam]);
-      if (FLAGS_store_raw_images) {
+      if (g_options.store_raw_images) {
         std::ostringstream fileNameStr;
         fileNameStr << "cam" << std::to_string(cam) << "." << std::setw(5) << std::setfill('0') << frameId << ".png";
         namespace fs = std::filesystem;
@@ -327,19 +354,42 @@ static void DoStereoTrack(const std::string& edexFile, std::string outputFolder,
   }
 }
 
+namespace {
+
+constexpr char kUsage[] =
+    "Usage: <edex file name> <relative path to sequence> [<output subfolder>] [options] [--set KEY=VALUE]...";
+
+std::string OdometryParamHelp(std::string_view subtree) { return params::HelpText(odom::SettingsCatalog(), subtree); }
+
+}  // namespace
+
 int main(int argC, char** ppArgV) {
-  gflags::ParseCommandLineFlags(&argC, &ppArgV, /*remove flags = */ true);
+  params::CommandLine command_line;
+  if (const std::optional<int> exit_code = params::ParseCommandLine(argC, ppArgV, kUsage, kOptionsFields, &g_options,
+                                                                    &command_line, OdometryParamHelp)) {
+    return *exit_code;
+  }
+  const std::vector<std::string>& arguments = command_line.arguments;
   odom::Settings svo_settings;
-  odom::ParseSettings(svo_settings.kf_settings);
-  sof::ParseSettings(svo_settings.sof_settings);
+  sof::Settings& sof_settings = svo_settings.sof_settings;
+  sof_settings.multicam_mode = camera::MulticameraMode::Moderate;  // this tool's default; --set changes it
+  sof_settings.border_top = g_options.border_top;
+  sof_settings.border_bottom = g_options.border_bottom;
+  sof_settings.border_left = g_options.border_left;
+  sof_settings.border_right = g_options.border_right;
+  std::string params_error;
+  if (!odom::ApplyParams(command_line, svo_settings, &params_error)) {
+    std::cout << params_error << std::endl;
+    return -1;
+  }
 
   try {
     // check environment
     std::string sequenceFolder = Environment::GetVar(Environment::CUVSLAM_DATASETS);
     std::string outputFolder = Environment::GetVar(Environment::CUVSLAM_OUTPUT);
 
-    if (!FLAGS_output.empty()) {
-      outputFolder = FLAGS_output;
+    if (!g_options.output.empty()) {
+      outputFolder = g_options.output;
     }
 
     if (outputFolder.size() == 0) {
@@ -359,32 +409,32 @@ int main(int argC, char** ppArgV) {
     std::string outputPdfName;
     std::string seqSubPath;
 
-    if (argC != 3 && argC != 4) {
+    if (arguments.size() != 2 && arguments.size() != 3) {
       std::cout << "Wrong command line.\n"
                    "Use: <edex file name> <relative path to sequence>\n"
-                   "Example: -lr_tracker=lk test_stereo.edex kitti/12\n";
+                   "Example: test_stereo.edex kitti/12 --set odometry.sof.rectified_stereo_camera=true\n";
       return 0;
     }
 
-    if (argC > 1) {
-      edexFile = ppArgV[1];
+    if (arguments.size() > 0) {
+      edexFile = arguments[0];
     }
 
-    if (argC > 2) {
-      seqSubPath = ppArgV[2];
+    if (arguments.size() > 1) {
+      seqSubPath = arguments[1];
 
       if (!IsPathEndWithSlash(seqSubPath)) {
         seqSubPath += '/';
       }
     }
 
-    if (!FLAGS_output.empty()) {
+    if (!g_options.output.empty()) {
       resultFolder = outputFolder;
       if (!IsPathEndWithSlash(resultFolder)) {
         resultFolder += '/';
       }
-    } else if (argC > 3) {
-      resultFolder = outputFolder + ppArgV[3];
+    } else if (arguments.size() > 2) {
+      resultFolder = outputFolder + arguments[2];
 
       if (!IsPathEndWithSlash(resultFolder)) {
         resultFolder += '/';
@@ -411,7 +461,8 @@ int main(int argC, char** ppArgV) {
     std::cout << "Output folder - " + resultFolder << std::endl;
 
     const std::string fileListFullName = sequenceFolder + seqSubPath + edexFile;
-    DoStereoTrack(fileListFullName, resultFolder, svo_settings.sof_settings, svo_settings.kf_settings);
+    DoStereoTrack(fileListFullName, resultFolder, svo_settings.use_gpu, svo_settings.sof_settings,
+                  svo_settings.kf_settings);
 
     std::cout << "Tracking done." << std::endl;
 

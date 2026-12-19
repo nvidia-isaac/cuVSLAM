@@ -50,6 +50,7 @@ See [Requirements](README.md#performance).
   - [Pick the best odometry mode](#pick-the-best-odometry-mode)
   - [Adjust motion prediction](#adjust-motion-prediction)
   - [Tune image area for feature selection](#tune-image-area-for-feature-selection)
+  - [Inspect and set parameters](#inspect-and-set-parameters)
 - [Step 9: IMU integration](#step-9-imu-integration)
   - [Debug IMU with debug_imu_mode](#debug-imu-with-debug_imu_mode)
   - [Debug IMU with blackout_oscillator](#debug-imu-with-blackout_oscillator)
@@ -83,19 +84,22 @@ Each wrapper can introduce its own issues. Use wrapper-specific tools and techni
 not resolve the problem, use the built-in option to dump all data received from the wrapper to a JSON
 [EDEX](#edex-file) file along with an image list (TGA), then continue debugging with the C++ diagnostic tools.
 
+The C++ and Python APIs take settings as parameters: pass them in the `params` argument of `Odometry`, `Slam` or
+`Tracker`. See [Inspect and set parameters](#inspect-and-set-parameters).
+
 **C++ API**
 
 ```cpp
-cuvslam::Odometry::Config::debug_dump_directory
+{"odometry.debug_dump_directory", "\"/tmp/cuvslam_dump\""}
 ```
 
 **Python API**
 
 ```python
-cuvslam.Odometry.Config.debug_dump_directory
+{"odometry.debug_dump_directory": "/tmp/cuvslam_dump"}
 ```
 
-See [Python API Reference](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.debug_dump_directory).
+See [Python API Reference](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.param_schema).
 
 **Isaac ROS**
 
@@ -134,18 +138,20 @@ The cuVSLAM 2D engine expects the images to form a sequential video stream with 
 Missing frames can significantly degrade quality, up to “tracking lost.” They can also make tracking results
 non-deterministic—something you definitely don’t want during troubleshooting.
 
-To diagnose this, enable verbose logging and check the `max_frame_delta_s` parameter. You’ll see a console message
-whenever a frame drop is detected.
+To diagnose this, enable verbose logging and check the `odometry.max_frame_delta_s` parameter. You’ll see a console
+message whenever a frame drop is detected.
 
 **C++ API**
 
 ```cpp
-cuvslam::Odometry::Config::max_frame_delta_s
+{"odometry.max_frame_delta_s", "0.1"}  // seconds; a longer gap between frames logs a warning
 ```
 
 **Python API**
 
-[cuvslam.Odometry.Config.max_frame_delta_s](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.max_frame_delta_s)
+```python
+{"odometry.max_frame_delta_s": 0.1}  # seconds; a longer gap between frames logs a warning
+```
 
 **Isaac ROS**
 
@@ -172,28 +178,21 @@ In this mode, SBA and SLAM run on the main thread and block until completion rat
 This makes computation more stable and tests more reproducible, but it does not support high frame rates.
 Feed images to cuVSLAM frame by frame.
 
-Pick one of the `Tracker` offline modes and set the two configuration fields to match; `Tracker`
-rejects a mode that disagrees with them.
+Pick one of the `Tracker` offline modes. The mode sets `odometry.sba.async` to `false` and `slam.reproduce_mode` to
+`true`, so leave both out of `params`; `Tracker` rejects a value that disagrees with the mode.
 
 **C++ API**
 
 ```cpp
-cuvslam::Odometry::Config odometry_config;
-odometry_config.async_sba = false;
-cuvslam::Slam::Config slam_config;
-slam_config.sync_mode = true;
-cuvslam::Tracker tracker{rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, odometry_config, &slam_config};
+cuvslam::Tracker tracker{rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline};
 ```
 
 **Python API**
 
-1. [cuvslam.Tracker.Mode](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Tracker.Mode) —
-   `OdometryOnlyOffline` or `OdometryWithSlamOffline`
-2. [cuvslam.Odometry.Config.async_sba](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.async_sba)
-3. [cuvslam.Slam.Config.sync_mode](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Slam.Config.sync_mode)
+[cuvslam.Tracker.Mode](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Tracker.Mode) —
+`OdometryOnlyOffline` or `OdometryWithSlamOffline`
 
-`sync_mode` is a `Slam.Config` field, so it only applies to `OdometryWithSlamOffline`. The
-odometry-only modes take no `slam_config` at all — pass one and the tracker rejects it.
+If you drive `Odometry` and `Slam` yourself instead, set `odometry.sba.async` to `false` and `slam.reproduce_mode` to `true`.
 
 **Isaac ROS**
 
@@ -220,19 +219,27 @@ Use the following recommended settings for troubleshooting:
 
 ```cpp
 cuvslam::SetVerbosity()
-cuvslam::Odometry::Config::enable_observations_export = true;
-cuvslam::Odometry::Config::enable_landmarks_export = true;
-cuvslam::Odometry::Config::enable_final_landmarks_export = true;
-cuvslam::Slam::Config::enable_reading_internals = true;
+const std::vector<cuvslam::ParamValue> params = {
+    {"odometry.enable_observations_export", "true"},
+    {"odometry.enable_landmarks_export", "true"},
+    {"odometry.enable_final_landmarks_export", "true"},
+    {"slam.enable_reading_internals", "true"},
+};
 ```
 
 **Python API**
 
 1. [set_verbosity()](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.set_verbosity)
-2. [cuvslam.Odometry.Config.enable_observations_export](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.enable_observations_export)
-3. [cuvslam.Odometry.Config.enable_landmarks_export](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.enable_landmarks_export)
-4. [cuvslam.Odometry.Config.enable_final_landmarks_export](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.enable_final_landmarks_export)
-5. [cuvslam.Slam.Config.enable_reading_internals](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Slam.Config.enable_reading_internals)
+2. These parameters; Python turns the first two on by default:
+
+   ```python
+   params = {
+       "odometry.enable_observations_export": True,
+       "odometry.enable_landmarks_export": True,
+       "odometry.enable_final_landmarks_export": True,
+       "slam.enable_reading_internals": True,
+   }
+   ```
 
 **Isaac ROS**
 
@@ -329,8 +336,8 @@ closures, but it cannot correct broken trajectories when odometry has lost track
     - Keyframes should be rare and occur only when the scene changes significantly.
     - All selected features should lie on corners.
     - No features should die unreasonably. If the opposite occurs (features die without reason and trigger many
-      keyframes), improve image quality. A quick option within cuVSLAM is to enable `use_denoising` to remove
-      image noise. Choose the least noisy channel, and adjust camera exposure and frame rate.
+      keyframes), improve image quality. A quick option within cuVSLAM is to enable `odometry.sof.box3_prefilter` to
+      remove image noise. Choose the least noisy channel, and adjust camera exposure and frame rate.
 
       See [Step 8: Adjust odometry settings](#step-8-adjust-odometry-settings)
 
@@ -378,22 +385,20 @@ nearly parallel. You can try supplying an identity rotation with the correct bas
 results improve significantly, the issue is likely calibration.
 Inspect the landmark point cloud to validate 3D structure. See [Debug visualization](#debug-visualization).
 
-It is also important to properly set `rectified_stereo_camera` parameter. Set it to true **only** when you have
-rectified, horizontally aligned images without lens distortion.
+It is also important to properly set the `odometry.sof.rectified_stereo_camera` parameter. Set it to true **only** when
+you have rectified, horizontally aligned images without lens distortion.
 
 **C++ API**
 
 ```cpp
-cuvslam::Odometry::Config::rectified_stereo_camera
+{"odometry.sof.rectified_stereo_camera", "true"}
 ```
 
 **Python API**
 
 ```python
-cuvslam.Odometry.Config.rectified_stereo_camera
+{"odometry.sof.rectified_stereo_camera": True}
 ```
-
-See [Python API Reference](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.rectified_stereo_camera).
 
 **Isaac ROS**
 
@@ -447,7 +452,7 @@ See [Isaac ROS cuVSLAM parameters][].
    cuVSLAM tracks grayscale features. If your camera or wrapper allows selecting the grayscale source, compare the
    individual color channels on the same recording. Pick the channel with the best combination of sharp texture, low
    noise, and low compression artifacts; do not assume that the default RGB-to-grayscale conversion is optimal.
-6. Try to enable or disable the `use_denoising` parameter.
+6. Try to enable or disable the `odometry.sof.box3_prefilter` parameter.
    Denoising can help with noisy low-light images, but it can also blur small features and increase processing cost.
    Compare tracking with denoising enabled and disabled on the same recording, and use the debug visualization to verify
    that useful observations become more stable rather than simply fewer.
@@ -455,16 +460,14 @@ See [Isaac ROS cuVSLAM parameters][].
 **C++ API**
 
 ```cpp
-cuvslam::Odometry::Config::use_denoising
+{"odometry.sof.box3_prefilter", "true"}
 ```
 
 **Python API**
 
 ```python
-cuvslam.Odometry.Config.use_denoising
+{"odometry.sof.box3_prefilter": True}
 ```
-
-See [Python API Reference](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.use_denoising).
 
 **Isaac ROS**
 
@@ -499,16 +502,14 @@ motion.
 **C++ API**
 
 ```cpp
-cuvslam::Odometry::Config::use_motion_model
+{"odometry.use_prediction", "false"}
 ```
 
 **Python API**
 
 ```python
-cuvslam.Odometry.Config.use_motion_model
+{"odometry.use_prediction": False}
 ```
-
-See [Python API Reference](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Odometry.Config.use_motion_model).
 
 **Isaac ROS**
 
@@ -542,12 +543,36 @@ Auto-detected defaults (used only if you leave the values negative) are derived 
 Symptoms of a mismatched range: consistently low L2R success on near-camera or far-away features, or a quality
 drop after widening the range too much.
 
-**C++ API**
+**C++ and Python API**
+
+```text
+odometry.sof.min_depth  // meters; any negative value (e.g. -1) auto-detects
+odometry.sof.max_depth  // meters; any negative value (e.g. -1) auto-detects
+```
+
+### Inspect and set parameters
+
+The defaults suit almost every setup. To test a hypothesis, list the parameters with `cuvslam.param_schema()` in
+Python, or `--help-params` in the tools; each key shows its default, range and tier, and whether it can change while
+tracking runs. Set values with the `params` argument of `Odometry`, `Slam` and `Tracker`, or `--set key=value` and
+`--profile FILE` in the tools:
+
+```python
+tracker = cuvslam.Tracker(rig, mode, {"odometry.sof.num_desired_tracks": 600})
+tracker.set_params({"odometry.kf.survivor_from_last": 50})  # dynamic keys only, while tracking runs
+```
+
+In C++, values are JSON text, so a string or enum value keeps its quotes:
 
 ```cpp
-cuvslam::Odometry::Config::min_depth  // meters; any negative value (e.g. -1) auto-detects
-cuvslam::Odometry::Config::max_depth  // meters; any negative value (e.g. -1) auto-detects
+const std::vector<cuvslam::ParamValue> params = {
+    {"odometry.odometry_mode", "\"inertial\""},
+    {"odometry.sof.num_desired_tracks", "600"},
+};
+cuvslam::Tracker tracker{rig, cuvslam::Tracker::Mode::OdometryWithSlamOffline, params};
 ```
+
+Keep a value only if it helps on your recordings, and record it in a JSON profile next to them.
 
 ## Step 9: IMU integration
 
@@ -561,17 +586,18 @@ properly synchronized.
 
 Another common issue is using the wrong IMU measurement frame or an incorrect `imu_from_rig` extrinsic matrix.
 
-To troubleshoot this, cuVSLAM provides a special mode: `debug_imu_mode`. When enabled, visual tracking is disabled and
-tracking relies only on the IMU. Translation is also locked, so only rotation is estimated.
+To troubleshoot this, cuVSLAM provides a special mode: `odometry.debug_imu_mode`. When enabled, visual tracking is
+disabled and tracking relies only on the IMU. Translation is also locked, so only rotation is estimated.
 
 ### Debug IMU with debug_imu_mode
 
 1. Connect a live camera with IMU.
-2. Enable debug_imu_mode.
+2. Enable `odometry.debug_imu_mode`.
 3. Rotate the camera around all axes (roll, pitch, yaw).
 4. Verify that the reported tracking rotation matches the physical camera rotation.
-   If the rotations match, IMU alignment/extrinsics are likely correct—disable `debug_imu_mode` and continue with
-   normal visual-inertial tracking. If they do not match, recheck the IMU frame convention and the `imu_from_rig` matrix.
+   If the rotations match, IMU alignment/extrinsics are likely correct—disable `odometry.debug_imu_mode` and continue
+   with normal visual-inertial tracking. If they do not match, recheck the IMU frame convention and the `imu_from_rig`
+   matrix.
 
 ### Debug IMU with blackout_oscillator
 
@@ -612,11 +638,14 @@ vertical (up/down) drift is eliminated or greatly reduced. There are two ground 
    See [Isaac ROS cuVSLAM parameters][].
 
 2. SLAM ground constraint
+   **C++ API**
    ```cpp
-   cuvslam::Slam::Config::planar_constraints
+   {"slam.planar_constraints", "true"}
    ```
    **Python API**
-   [cuvslam.Slam.Config.planar_constraints](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.Slam.Config.planar_constraints)
+   ```python
+   {"slam.planar_constraints": True}
+   ```
 
    **Isaac ROS**
    ```
@@ -627,8 +656,8 @@ vertical (up/down) drift is eliminated or greatly reduced. There are two ground 
 ## Step 12: Enable SLAM
 
 Enable SLAM only when you have a solid odometry trajectory. SLAM can reduce drift by roughly 1% using loop-closure
-search. Inspect the landmark point cloud and use `sync_mode`, `enable_reading_internals`, and
-`planar_constraints` as needed for your scenario.
+search. Inspect the landmark point cloud and use `slam.reproduce_mode`, `slam.enable_reading_internals`, and
+`slam.planar_constraints` as needed for your scenario.
 
 ![VIO vs SLAM](doc/images/troubleshooting_vio_vs_slam.png)
 
@@ -636,24 +665,22 @@ search. Inspect the landmark point cloud and use `sync_mode`, `enable_reading_in
 
 Tune SLAM parameters such as:
 
-1. map_cell_size
-2. max_landmarks_distance
-3. max_map_size
+1. `slam.spatial_index_options.cell_size`
+2. `slam.max_landmarks_distance`
+3. `slam.max_pose_graph_nodes`
 
 to match your environment and accuracy requirements.
 
 ## Step 14: Run in async mode
 
-For real-time or high-throughput operation, switch to a realtime `Tracker::Mode` and set the two
-configuration fields to match. Adjust these parameters to balance latency and throughput:
+For real-time or high-throughput operation, switch to a realtime `Tracker::Mode`. It sets `odometry.sba.async` to
+`true` and `slam.reproduce_mode` to `false`, so leave both out of `params`. Adjust these parameters to balance latency and
+throughput:
 
 1. `Tracker::Mode::OdometryOnlyRealtime` or `Tracker::Mode::OdometryWithSlamRealtime`
-2. `Odometry::Config::async_sba` (must be `true` in a realtime mode)
-3. `Slam::Config::sync_mode` (must be `false` in a realtime mode)
-4. `Slam::Config::throttling_time_ms`
+2. `slam.throttling_time_ms`
 
-Items 3 and 4 are `Slam::Config` fields, so they only apply to `OdometryWithSlamRealtime`. In
-`OdometryOnlyRealtime`, omit `slam_config` entirely.
+`slam.*` keys only apply to `OdometryWithSlamRealtime`; `OdometryOnlyRealtime` skips them.
 
 ### Verify SLAM keeps up with odometry
 
@@ -661,31 +688,33 @@ In async mode SLAM runs on a background thread that is fed a queue of commands: 
 localization and map saving requests. If SLAM cannot keep up, this queue grows and the poses and loop closures SLAM
 reports refer to an increasingly old point of the trajectory.
 
-To diagnose this, enable verbose logging and check the `delay_warning_queue_size` parameter. You’ll see a console
-message whenever more commands are queued to the SLAM thread than the configured number:
+To diagnose this, enable verbose logging and check the `slam.delay_warning_queue_size` parameter. You’ll see a
+console message whenever more commands are queued to the SLAM thread than the configured number:
 
 ```text
 [WARNING] SLAM is behind odometry: XXX commands are queued to the SLAM thread that is more than desired YYY.
-          Check SLAM settings: reduce max_map_size or increase throttling_time_ms.
+          Check SLAM settings: reduce slam.max_pose_graph_nodes or increase slam.throttling_time_ms.
 ```
 
 Note that a single slow command—loading a large map, for example—delays every keyframe queued behind it, so the
 queue length is what matters, not only the number of keyframes.
 
-If you see this warning, reduce the SLAM workload: lower `max_map_size`, or increase `throttling_time_ms` to make loop
-closures less frequent. By default SLAM also keeps the whole map in memory, so on long runs use connected mode
+If you see this warning, reduce the SLAM workload: lower `slam.max_pose_graph_nodes`, or increase `slam.throttling_time_ms` to
+make loop closures less frequent. By default SLAM also keeps the whole map in memory, so on long runs use connected mode
 ([doc/large_scale_map.md](doc/large_scale_map.md)) to keep most of it in a memory-mapped file on disk; it saves memory,
 not SLAM time.
 
 **C++ API**
 
 ```cpp
-cuvslam::Slam::Config::delay_warning_queue_size
+{"slam.delay_warning_queue_size", "10"}
 ```
 
 **Python API**
 
-[cuvslam.core.Slam.Config.delay_warning_queue_size](https://nvidia-isaac.github.io/cuVSLAM/python/api.html#cuvslam.core.Slam.Config.delay_warning_queue_size)
+```python
+{"slam.delay_warning_queue_size": 10}
+```
 
 ## EDEX file
 
@@ -744,7 +773,7 @@ runs.
 ## Tracker
 
 The tracker is a standalone command-line application for image-sequence tracking with real-time benchmarking and
-debugging capabilities. See [tracker](tools/tracker/README.md). Set `--out_edex` to dump the result trajectory. Use
+debugging capabilities. See [tracker](tools/tracker/README.md). Set `--output_edex` to dump the result trajectory. Use
 [result visualizer](#result-visualizer) to inspect and compare results.
 
 It’s also the easiest way to dig deeper using the C++ debugger.

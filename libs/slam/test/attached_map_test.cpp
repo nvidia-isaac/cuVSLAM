@@ -68,7 +68,7 @@ public:
   }
 };
 
-// A session with hand-made landmarks; AttachToNewDatabase() attaches it like Slam::Config::map_path.
+// A session with hand-made landmarks; AttachToNewDatabase() attaches it like slam.map_path.
 class AttachedMap : public ::testing::Test {
 protected:
   void SetUp() override {

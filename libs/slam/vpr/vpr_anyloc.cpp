@@ -110,7 +110,7 @@ VprAnyLoc::VprAnyLoc(const VprOptions& options)
   std::error_code ec;
   if (model_path_.empty() || !std::filesystem::is_regular_file(model_path_, ec)) {
     throw std::runtime_error(
-        "VPR backend AnyLoc needs its TensorRT engine: set Slam::VprSettings::model_path to the one the "
+        "VPR backend AnyLoc needs its TensorRT engine: set slam.vpr_options.model_path to the one the "
         "anyloc_engine CMake target builds. Tried \"" +
         model_path_ + "\".");
   }

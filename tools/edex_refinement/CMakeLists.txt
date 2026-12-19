@@ -22,7 +22,7 @@ set(LIBS
     utils
     cuvslam
     edex
-    gflags::gflags
+    params
     ${OpenCV_LIBS}
 )
 

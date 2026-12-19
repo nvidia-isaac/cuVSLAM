@@ -17,9 +17,11 @@
 
 #include <fstream>
 #include <iostream>
+#include <optional>
+#include <string>
 
-#include "gflags/gflags.h"
 #include "json/json.h"
+#include "params/command_line.h"
 
 #include "camera/rig.h"
 #include "slam/map/database/lmdb_slam_database.h"
@@ -27,18 +29,29 @@
 
 using namespace cuvslam::slam;
 
-DEFINE_string(map_path, ".", "Path to the saved map");
+namespace {
+
+struct Options {
+  std::string map_path = ".";
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::map_path>("map_path").Doc("Path to the saved map"),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
 
 int main(int arg_c, char** arg_v) {
-  gflags::ParseCommandLineFlags(&arg_c, &arg_v, /*remove flags = */ true);
-  if (arg_c != 1) {
-    std::cout << "This tools doesn't expect command line arguments, only flags listed with --help" << std::endl
-              << "If you see this message, please check your command line." << std::endl;
-    return EXIT_FAILURE;
+  if (const std::optional<int> exit_code = cuvslam::params::ParseCommandLine(
+          arg_c, arg_v, "Usage: map_extractor --map_path MAP_FOLDER", kOptionsFields, &g_options)) {
+    return *exit_code;
   }
 
   auto lmdb = std::make_shared<LmdbSlamDatabase>();
-  if (!lmdb->Open(FLAGS_map_path.c_str(), LmdbSlamDatabase::OpenMode::READ_ONLY_EXISTS)) {
+  if (!lmdb->Open(g_options.map_path.c_str(), LmdbSlamDatabase::OpenMode::READ_ONLY_EXISTS)) {
     std::cout << "Failed to load the map!" << std::endl;
     return -1;
   }

@@ -102,21 +102,17 @@ if use_imu:
     rig.imus = [build_imu_calibration()]
 
 # Configure Multisensor odometry: both cameras provide depth, depth in meters
-multisensor_settings = vslam.Odometry.MultisensorSettings(
-    depth_camera_ids=[0, 1],
-    depth_scale_factor=DEPTH_SCALE_MM,
-    enable_depth_stereo_tracking=True,
-)
-odom_cfg = vslam.Odometry.Config(
-    odometry_mode=vslam.Odometry.OdometryMode.Multisensor,
-    multisensor_settings=multisensor_settings,
-    enable_final_landmarks_export=True,
-    rectified_stereo_camera=False,
-    async_sba=False,
-)
+params = {
+    "odometry.odometry_mode": "multisensor",
+    "odometry.multisensor_settings.depth_camera_ids": [0, 1],
+    "odometry.multisensor_settings.depth_scale_factor": DEPTH_SCALE_MM,
+    "odometry.multisensor_settings.enable_depth_stereo_tracking": True,
+    "odometry.enable_final_landmarks_export": True,
+    "odometry.sof.rectified_stereo_camera": False,
+}
 
-tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyOffline, odom_cfg)
-print(f"cuVSLAM Tracker initialized with odometry mode: {odom_cfg.odometry_mode}"
+tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyOffline, params)
+print(f"cuVSLAM Tracker initialized with odometry mode: {tracker.get_params()['odometry.odometry_mode']}"
       f"{' (IMU disabled)' if not use_imu else ''}")
 
 frames_metadata = prepare_tartan_frames(data_path, CAMERA_LIST, include_imu=use_imu)

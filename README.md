@@ -46,27 +46,28 @@ background threads; `Offline` modes run everything in the calling thread and are
 
 # Odometry modes
 
-Odometry supports several modes selected via `Odometry::Config::odometry_mode` (C++) /
-`cuvslam.Odometry.OdometryMode` (Python). Modes differ in which sensors they require, which ones they can additionally
-fuse, and how they handle scale. Pick the mode that matches the most informative sensor set on your rig:
+Odometry supports several modes selected with the `odometry.odometry_mode` parameter. Modes differ in which sensors
+they require, which ones they can additionally fuse, and how they handle scale. Pick the mode that matches the most
+informative sensor set on your rig:
 
 | Mode | Required sensors | Optional sensors | Mode-specific settings | When to use |
 |------|------------------|------------------|------------------------|-------------|
-| `Mono` | 1 camera | — | — | Single-camera odometry; cheapest setup but scale-ambiguous. |
-| `RGBD` | 1 RGB-D camera (aligned RGB + depth) | — | `RGBDSettings` | Single depth-aligned camera (e.g. RealSense, TUM RGB-D). |
-| `Multicamera` | ≥2 cameras with at least one overlapping pair (a stereo pair) | up to 32 cameras total | — | Stereo or multi-stereo rigs. Most accurate purely-visual mode. |
-| `Inertial` | 1 stereo pair + 1 IMU | — | — | Stereo VIO. Adds robustness to brief visual failures. |
-| `Multisensor` | ≥1 RGB-D camera **or** ≥1 overlapping camera pair; cuNLS-enabled build | Additional cameras with or without depth, 0 or 1 IMU | `MultisensorSettings` | Mixed rigs of cameras with and without depth (grayscale or RGB), with optional IMU, including one RGB-D camera with IMU. |
+| `mono` | 1 camera | — | — | Single-camera odometry; cheapest setup but scale-ambiguous. |
+| `rgbd` | 1 RGB-D camera (aligned RGB + depth) | — | `odometry.rgbd_settings.*` | Single depth-aligned camera (e.g. RealSense, TUM RGB-D). |
+| `multicamera` | ≥2 cameras with at least one overlapping pair (a stereo pair) | up to 32 cameras total | — | Stereo or multi-stereo rigs. Most accurate purely-visual mode. |
+| `inertial` | 1 stereo pair + 1 IMU | — | — | Stereo VIO. Adds robustness to brief visual failures. |
+| `multisensor` | ≥1 RGB-D camera **or** ≥1 overlapping camera pair; cuNLS-enabled build | Additional cameras with or without depth, 0 or 1 IMU | `odometry.multisensor_settings.*` | Mixed rigs of cameras with and without depth (grayscale or RGB), with optional IMU, including one RGB-D camera with IMU. |
 
 Notes:
-- `Multisensor` is the only mode that requires a cuNLS-enabled build — see
+- `multisensor` is the only mode that requires a cuNLS-enabled build — see
   [cuNLS](#cunls). All other modes work with the default build.
-- IMU fusion is available in `Inertial` (always on) and `Multisensor` (auto-enabled when
+- IMU fusion is available in `inertial` (always on) and `multisensor` (auto-enabled when
   `Rig::imus` is non-empty).
 - For a runnable Multisensor walkthrough on a multi-RGB-D + IMU rig, see
-  [examples/multisensor/](examples/multisensor/README.md). For the full per-field API reference, see the
+  [examples/multisensor/](examples/multisensor/README.md). For the full API reference, see the
   [C++](https://nvidia-isaac.github.io/cuVSLAM/cpp/) or
-  [Python](https://nvidia-isaac.github.io/cuVSLAM/python/) docs.
+  [Python](https://nvidia-isaac.github.io/cuVSLAM/python/) docs; `cuvslam.param_schema()` (C++:
+  `cuvslam::GetParamSchema()`) lists every parameter with its type, default and range.
 
 ## Multisensor mode
 
@@ -94,17 +95,17 @@ Place recognition runs [AnyLoc](https://anyloc.github.io/) on the GPU, from a Te
 with one feature per 14x14 patch, and VLAD pools them over 32 clusters into one descriptor. A query compares the
 frame's descriptor with every mapped one by cosine similarity, and `LocalizeInMap` verifies up to five of the closest
 places with PnP against the map's landmarks. On an RTX 4090 AnyLoc takes about 0.5 ms per image, and a query of a
-300-frame map 3 to 5 ms; without `sync_mode` both run on the SLAM thread, so odometry does not wait for them.
+300-frame map 3 to 5 ms; without `slam.reproduce_mode` both run on the SLAM thread, so odometry does not wait for them.
 Both APIs expose it the same way:
 
 | Task | C++ (`cuvslam::Slam`) | Python (`cuvslam.Slam`) |
 |------|-----------------------|-------------------------|
-| Turn it on | `Config::use_vpr = true` and `VprSettings::model_path` | `Config(use_vpr=True, vpr_settings=VprSettings(model_path=...))` |
+| Turn it on | `{"slam.vpr_options.enabled", "true"}` and `slam.vpr_options.model_path` in `params` | `params={"slam.vpr_options.enabled": True, "slam.vpr_options.model_path": ...}` |
 | Ask where a frame was taken | `RecognizePlaceByFrame` | `recognize_place_by_frame` |
 | Save it with the SLAM map | `SaveMap` | `save_map` |
 | Localize in a saved map without a guess pose | `LocalizeInMap` with no `guess_pose` | `localize_in_map(..., guess_pose=None)` |
-| Close loops from it | `Config::loop_closure_mode = LoopClosureMode::VPR` | `Config(loop_closure_mode=LoopClosureMode.VPR)` |
-| Share one vocabulary across sessions | `cuvslam::VprVocabularyBuilder`, `VprSettings::vocabulary_path` | `cuvslam.VprVocabularyBuilder`, `VprSettings(vocabulary_path=...)` |
+| Close loops from it | `{"slam.loop_closure_solver_type", "\"vpr\""}` | `{"slam.loop_closure_solver_type": "vpr"}` |
+| Share one vocabulary across sessions | `cuvslam::VprVocabularyBuilder`, `slam.vpr_options.vocabulary_path` | `cuvslam.VprVocabularyBuilder`, `slam.vpr_options.vocabulary_path` |
 
 [doc/place_recognition.md](doc/place_recognition.md) walks through a mapping run and a localizing run in Python and
 C++, explains how it closes loops, and how to evaluate it with `cuvslam_vpr_reporter`;
@@ -119,12 +120,11 @@ recognition ([tools/python_tools](tools/python_tools/README.md#visual-place-reco
 
 # Large-scale maps
 
-Large maps don't have to fit in memory whole or be built in a single run. In connected mode, enabled with
-`Slam::Config::map_path` (Python: `Slam.Config.map_path`), cuVSLAM keeps the map in a memory-mapped LMDB database on
-disk: the session reads landmarks from it only as it needs them, and the operating system caches the file in free
-memory, making the most of the memory the robot has. A big map opens without being loaded whole, and later runs attach
-to it with `LocalizeInMap` and keep extending it. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it works,
-how to use it, and its limits.
+Large maps don't have to fit in memory whole or be built in a single run. In connected mode, enabled with the
+`slam.map_path` parameter, cuVSLAM keeps the map in a memory-mapped LMDB database on disk: the session reads landmarks
+from it only as it needs them, and the operating system caches the file in free memory, making the most of the memory
+the robot has. A big map opens without being loaded whole, and later runs attach to it with `LocalizeInMap` and keep
+extending it. [doc/large_scale_map.md](doc/large_scale_map.md) shows how it works, how to use it, and its limits.
 
 # Using cuVSLAM
 
@@ -203,7 +203,7 @@ combinations require an [installation from source](#install-from-source).
   Toolkit from JetPack). When installed, they take precedence over a system CUDA Toolkit, unless another module has
   already loaded these libraries.
 
-Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
+Visual place recognition (`slam.vpr_options.enabled`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`, and `libnvonnxparsers10` to build
 the engine), not included in the wheels. The rest of cuVSLAM runs without it. Install it separately, or with the
 `tensorrt` extra (x86_64 and Jetson Thor). Then build the AnyLoc engine for your GPU once with
 `cuvslam.build_anyloc_engine(path)`. It downloads the DINOv2 model and exports it first, with the

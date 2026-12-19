@@ -12,36 +12,18 @@ camera extrincis, 2d tracks, 3d tracking results (camera curves and 3d tracks po
 Command Line
 ------------
 Usage:
-tracker config_file.cfg
 
-All parameters stored inside the configuration file. Tracker will search it
-in the path stored in CUVSLAM_DATASETS environment variable.
+```shell
+tracker --edex FOLDER [--edex_filename stereo.edex] [options] [--set KEY=VALUE]... [--profile FILE]...
+```
 
-If you use defaults during cmake cuVSLAM generation, you find cuvslam_start_cmd
-script in cuVSLAM build folder. cuvslam_start_cmd will care about environment.
+FOLDER is relative to the CUVSLAM_DATASETS environment variable unless `--use_seq_path=false`. `--help` lists the
+tool's options, such as `--output_poses`, `--use_slam` and `--sba_mode`. The odometry and SLAM parameters come from
+`--set` and `--profile`; `--help-params` lists them. For example:
 
-Config file format
-------------------
-Config file is simple json like:
+```shell
+tracker --edex euroc/MH_01_easy --set odometry.odometry_mode=inertial --use_slam --set slam.max_pose_graph_nodes=500
+```
 
-{
-  "version": "0.1",
-  "in_edex": "test/ft_drone_v03.edex",
-  "out_edex": "edex_result/result_ft_drone_v03_filter.edex",
-  "camera_id": 0,
-  "reverse": false,
-  "precompute_2d_tracks": true,
-  "precompute_keyframes": false,
-  "filter_2d_tracks": true,
-  "use_cuda": false
-}
-
-* version - File version.
-* in_edex - Input scene file.
-* out_edex - Output scene file.
-* camera_id - Choose camera to track.
-* reverse - Track frames ordering.
-* precompute_2d_tracks - Don't recalculate sparse optical flow. Use already stored in scene.
-* precompute_keyframes - Don't recalculate which frame is keyframes. Use already stored in scene.
-* filter_2d_tracks - Don't stored all 2d tracks in output scene. Only well triangulated.
-* use_cuda - Use CUDA (or VisionWorks) implementations.
+Unlike the public API, this tool defaults to `odometry.sof.multicam_mode=moderate`, `odometry.sba.async=false` and
+`slam.reproduce_mode=true`.

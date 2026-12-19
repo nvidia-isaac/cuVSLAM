@@ -44,26 +44,21 @@ def main():
     actual_fps = camera_info.camera_configuration.fps
     image_jitter_threshold_ns = (1000 / actual_fps + 2) * 1e6  # ms -> ns, +2 ms buffer
 
-    # Configure RGBD settings
-    rgbd_settings = vslam.Odometry.RGBDSettings()
-    rgbd_settings.depth_scale_factor = 1000
-    rgbd_settings.depth_camera_id = 0
-    rgbd_settings.enable_depth_stereo_tracking = RUN_STEREO
-
-    # Configure tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        odometry_mode=vslam.Odometry.OdometryMode.RGBD,
-        rgbd_settings=rgbd_settings,
-        rectified_stereo_camera=RUN_STEREO
-    )
+    # Configure tracker and RGBD settings
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.odometry_mode": "rgbd",
+        "odometry.rgbd_settings.depth_scale_factor": 1000,
+        "odometry.rgbd_settings.depth_camera_id": 0,
+        "odometry.rgbd_settings.enable_depth_stereo_tracking": RUN_STEREO,
+        "odometry.sof.rectified_stereo_camera": RUN_STEREO
+    }
 
     # Create rig using utility function
     rig = get_zed_rgbd_rig(camera_info, RUN_STEREO)
 
     # Initialize tracker and visualizer
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
     visualizer = RerunVisualizer(num_viz_cameras=2+RUN_STEREO)
 
     # Create and set RuntimeParameters after opening the camera

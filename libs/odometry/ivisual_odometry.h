@@ -23,6 +23,7 @@
 #include "common/types.h"
 #include "common/vector_2t.h"
 #include "common/vector_3t.h"
+#include "pipelines/sfm_solver_interface.h"
 #include "pipelines/tracker_state_machine.h"
 #include "sof/image_context.h"
 
@@ -31,6 +32,15 @@
 
 namespace cuvslam::odom {
 
+// The solver's view of the live odometry settings.
+inline pipelines::SolverPerFrameSettings SolverSettings(const Settings& settings) {
+  return {settings.sba_settings, settings.sm_settings, settings.vo_pnp, settings.inertial_stereo_pnp, settings.imu_pnp,
+#ifdef USE_CUDA
+          settings.icp
+#endif
+  };
+}
+
 class IVisualOdometry {
 public:
   virtual ~IVisualOdometry() = default;
@@ -38,12 +48,9 @@ public:
   // OUT: delta           - delta between frames in the world coordinate system
   //      static_info_exp - information matrix for the static pose in exponential mapping form
   //                        in the world coordinate system
-  // per_frame_setting: per-frame settings bundle; use TrackPerFrameSettings{} for defaults.
-  //                    Add new per-frame setting categories to TrackPerFrameSettings rather than extending this
-  //                    signature.
   virtual bool track(const Sources& curr_sources, const DepthSources& depth_sources, sof::Images& curr_images,
                      const sof::Images& prev_images, const Sources& masks_sources, Isometry3T& delta,
-                     Matrix6T& static_info_exp, const TrackPerFrameSettings& per_frame_setting) = 0;
+                     Matrix6T& static_info_exp) = 0;
 
   struct VOFrameStat {
     bool keyframe;

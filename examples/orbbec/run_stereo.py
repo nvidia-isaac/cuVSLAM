@@ -158,15 +158,14 @@ def main() -> None:
     rig = get_orbbec_stereo_rig(stereo_params)
 
     # Configure tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        enable_observations_export=True,
-        rectified_stereo_camera=True  # Orbbec IR images are typically rectified
-    )
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.enable_observations_export": True,
+        "odometry.sof.rectified_stereo_camera": True  # Orbbec IR images are typically rectified
+    }
 
     # Initialize tracker and visualizer
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
     visualizer = RerunVisualizer()
 
     frame_id = 0

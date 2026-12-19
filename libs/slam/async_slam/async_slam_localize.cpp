@@ -158,11 +158,11 @@ void AsyncSlam::LocalizeInMapCmd::Execute(AsyncSlam& async_slam, FrameId, const 
   } else {
     guess_poses = localizer->RecognizePlaces(images_, settings_.vpr_candidates);
     localizer->UseRecognizedPlaceProbes();
-    CALLBACK_AND_RETURN_IF(
-        guess_poses.empty(), finish_cb_, Pose,
-        "No guess pose was given and the map's place recognition index did not recognize this "
-        "place. The map has to have been saved with use_vpr, and with vpr_settings.vocabulary_path's "
-        "vocabulary when that is set.");
+    CALLBACK_AND_RETURN_IF(guess_poses.empty(), finish_cb_, Pose,
+                           "No guess pose was given and the map's place recognition index did not recognize this "
+                           "place. The map has to have been saved with slam.vpr_options.enabled, and with "
+                           "slam.vpr_options.vocabulary_path's "
+                           "vocabulary when that is set.");
   }
 
   LocalizationResult result;
@@ -188,13 +188,15 @@ void AsyncSlam::LocalizeInMapCmd::Execute(AsyncSlam& async_slam, FrameId, const 
   if (maybe_active_cameras) {
     result.slam_from->SetActiveCameras(maybe_active_cameras.value());
   }
-  // The session trims its map to max_map_size, which would drop parts of the loaded map, so it has to fit already.
+  // The session trims its map to max_pose_graph_nodes, which would drop parts of the loaded map, so it has to fit
+  // already.
   const size_t keyframes_limit = static_cast<size_t>(result.slam_from->GetKeyframesLimit());
   const size_t keyframe_count = result.slam_from->GetMap().GetPoseGraph().GetKeyframeCount();
   CALLBACK_AND_RETURN_IF(keyframes_limit != 0 && keyframe_count > keyframes_limit, finish_cb_, Pose,
-                         "The map has " + std::to_string(keyframe_count) + " nodes, more than max_map_size " +
-                             std::to_string(keyframes_limit) + "; set max_map_size to 0 or at least " +
-                             std::to_string(keyframe_count) + ".");
+                         "The map has " + std::to_string(keyframe_count) +
+                             " nodes, more than slam.max_pose_graph_nodes " + std::to_string(keyframes_limit) +
+                             "; set slam.max_pose_graph_nodes to 0 or at least " + std::to_string(keyframe_count) +
+                             ".");
   result.slam_from->RebuildSpatialIndex();
   // Nothing writes before the swap below, so a rejected localization leaves the folder as it was.
   CALLBACK_AND_RETURN_IF(attach_ && !result.slam_from->ReopenDatabaseForWriting(folder_name_), finish_cb_, Pose,

@@ -32,7 +32,8 @@ The tracker also served as the primary tool for C++ debugging.
 1. `tools/tracker`
 2. `tools/reporter`
 3. `libs/launcher`
-4. GFlags
+4. GFlags — done: the C++ tools parse their own options, and take library parameters with
+   `--set KEY=VALUE` and `--profile FILE`.
 
 ### Replacements
 
@@ -71,19 +72,21 @@ Sub-tools:
 ### 1. Debugging a sequence that fails in python_tools/cuvslam_tools/reporter
 
 - Run the single sequence in `python_tools/cuvslam_tools/tracker`.
-- If the issue persists, use `cuvslam::debug_dump_directory` to dump all shuttle/MP4/etc.
+- If the issue persists, use `odometry.debug_dump_directory` to dump all shuttle/MP4/etc.
   data to a simple EDEX format for `cuvslam_api_launcher`.
 - Run `tools/cuvslam_api_launcher` over the exported folder to obtain a clean C++ debugging
   environment.
 
 ### 2. Developing a new feature and evaluating a parameter's effect on datasets
 
-- Temporarily expose the parameter through `const TrackOptions& options`.
-- Set the parameter in `python_tools/cuvslam_tools/reporter`.
+- Add the parameter to its settings struct and table with tier `developer`, as
+  [DESIGN_CONCEPTS.md](../DESIGN_CONCEPTS.md) describes.
+- Set it with `--set KEY=VALUE` in `python_tools/cuvslam_tools/reporter`.
 
 ### 3. Measuring GPU load on a target device (e.g., Jetson Orin Nano at 60 fps)
 
 - Record your data using ROS, the ZED SDK, or another capture method.
-- Convert the recording to a simple edex + TGA sequence (use `debug_dump_directory` in any
-  environment).
-- Run `cuvslam_api_launcher` in async mode with FPS simulation enabled.
+- Convert the recording to a simple edex + TGA sequence (use `odometry.debug_dump_directory` in
+  any environment).
+- Run `cuvslam_api_launcher` in async mode, `--set odometry.sba.async=true`, with FPS simulation
+  enabled.

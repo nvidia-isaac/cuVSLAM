@@ -34,44 +34,38 @@ using namespace cuvslam::map;
 
 int CalcNumFixedKeyframes(size_t map_size, size_t numFixedKeyFrames);
 
-// Non-template base for SBA services that need per-call settings updates.
-// Provides a thread-safe pending/current split so that settings written by the
-// main thread (via trigger()) are snapshotted under the mutex before the async
-// service_task() reads them — eliminating the data race on sba_settings_.
+// Non-template base for SBA services. The services read the live sba::Settings that the odometry owns:
+// service_task() reads each dynamic value once per run, so a SetParams call takes effect at the next run.
 class SbaServiceBase : public ServiceBase {
 public:
-  using ServiceBase::ServiceBase;
+  SbaServiceBase(UnifiedMap& map, const std::string& name, const sba::Settings& settings)
+      : ServiceBase(map, name, settings.async), settings_(settings) {}
 
-  // Atomically records sba_settings for the next task run and wakes the worker.
-  // In synchronous mode, snapshots and runs the task inline.
-  void trigger(const sba::Settings& s) {
+  // Wakes the worker; in synchronous mode, runs the task inline.
+  void trigger() {
     if (!async_) {
-      pending_ = s;
-      on_task_start();
       service_task();
       return;
     }
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      pending_ = s;
       inputs_ready_ = true;
     }
     cv_.notify_one();
   }
 
 protected:
-  // Called under the mutex just before service_task() starts; copies pending
-  // settings into current_ so service_task() never races with trigger().
-  void on_task_start() override { current_ = pending_; }
-
-  sba::Settings pending_;  // written by trigger() under mutex
-  sba::Settings current_;  // snapshotted by on_task_start(); read-only in service_task()
+  const sba::Settings& settings_;
 };
 
 namespace {
 template <class Bundler>
 void run_sba(const UnifiedMap::SubMap& recent_map, const camera::Rig& rig, const sba::Settings& sba_settings,
              Bundler& bundler) {
+  const int num_fixed_sba_frames = sba_settings.num_fixed_sba_frames.Get();
+  const int num_sba_iterations = sba_settings.num_sba_iterations.Get();
+  const float robustifier_scale = sba_settings.robustifier_scale.Get();
+
   sba::BundleAdjustmentProblem problem;
   problem.rig = rig;
 
@@ -79,8 +73,7 @@ void run_sba(const UnifiedMap::SubMap& recent_map, const camera::Rig& rig, const
   problem.num_fixed_points = 0;
 
   // we want this many fixed key frames
-  problem.num_fixed_key_frames =
-      CalcNumFixedKeyframes(recent_map.consecutive_keyframes.size(), sba_settings.num_fixed_sba_frames);
+  problem.num_fixed_key_frames = CalcNumFixedKeyframes(recent_map.consecutive_keyframes.size(), num_fixed_sba_frames);
 
   if (problem.num_fixed_key_frames < 1) {
     return;
@@ -163,8 +156,8 @@ void run_sba(const UnifiedMap::SubMap& recent_map, const camera::Rig& rig, const
     }
   }
 
-  problem.max_iterations = sba_settings.num_sba_iterations;
-  problem.robustifier_scale = sba_settings.robustifier_scale;
+  problem.max_iterations = num_sba_iterations;
+  problem.robustifier_scale = robustifier_scale;
   bool res = bundler.solve(problem);
 
   // copy data back
@@ -302,24 +295,21 @@ template <class Bundler>
 class SbaService : public SbaServiceBase {
 public:
   SbaService(const sba::Settings& sba_settings, const camera::Rig& rig, UnifiedMap& map)
-      : SbaServiceBase(map, "cuvslam:sba", sba_settings.async), rig_(rig) {
-    pending_ = sba_settings;
-    current_ = sba_settings;
-  }
+      : SbaServiceBase(map, "cuvslam:sba", sba_settings), rig_(rig) {}
 
   virtual void service_task() final {
     TRACE_EVENT ev = profiler_domain_.trace_event("service_task");
 
     TRACE_EVENT id1 = profiler_domain_.trace_event_start("get_recent_submap");
-    auto recent_map = map_.get_recent_submap(current_.num_sba_frames, true);
+    auto recent_map = map_.get_recent_submap(settings_.num_sba_frames.Get(), true);
     profiler_domain_.trace_event_end(id1);
 
     // first run
     {
       TRACE_EVENT ev1 = profiler_domain_.trace_event("run_sba");
-      run_sba(recent_map, rig_, current_, bundler_);
+      run_sba(recent_map, rig_, settings_, bundler_);
     }
-    if (current_.use_sba_winsorizer) {
+    if (settings_.use_sba_winsorizer.Get()) {
       KeyframePtr last_kf = recent_map.consecutive_keyframes.back().keyframe;
       auto& last_landmarks = recent_map.landmark_and_obs.back();
       std::vector<KeyframeLandmarkObs> observations;
@@ -335,7 +325,7 @@ public:
       winsorize(rig_, observations);
 
       // second run
-      run_sba(recent_map, rig_, current_, bundler_);
+      run_sba(recent_map, rig_, settings_, bundler_);
     }
   }
 
@@ -354,25 +344,22 @@ class ImuSbaService : public SbaServiceBase {
 public:
   ImuSbaService(const sba::Settings& sba_settings, const camera::Rig& rig, const imu::ImuCalibration& calib,
                 UnifiedMap& map)
-      : SbaServiceBase(map, "cuvslam:imu_sba", sba_settings.async), rig_(rig), calib_(calib), imu_bundler_(calib) {
-    pending_ = sba_settings;
-    current_ = sba_settings;
-  }
+      : SbaServiceBase(map, "cuvslam:imu_sba", sba_settings), rig_(rig), calib_(calib), imu_bundler_(calib) {}
 
   virtual void service_task() final {
     TRACE_EVENT ev = profiler_domain_.trace_event("service_task");
 
-    auto recent_map = map_.get_recent_submap(current_.num_inertial_sba_frames);
+    auto recent_map = map_.get_recent_submap(settings_.num_inertial_sba_frames.Get());
     const std::optional<Vector3T> gravity = map_.get_gravity();
 
     // first run
     if (gravity) {
       TRACE_EVENT ev1 = profiler_domain_.trace_event("run_imu_sba");
-      run_imu_sba(recent_map, *gravity, rig_, calib_, current_, imu_bundler_);
+      run_imu_sba(recent_map, *gravity, rig_, calib_, settings_, imu_bundler_);
       TraceDebug("IMU SBA has finished");
     } else {
       TRACE_EVENT ev1 = profiler_domain_.trace_event("run_sba");
-      run_sba(recent_map, rig_, current_, bundler_);
+      run_sba(recent_map, rig_, settings_, bundler_);
       TraceDebug("Regular SBA has finished");
     }
   }

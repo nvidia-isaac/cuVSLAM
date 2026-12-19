@@ -128,7 +128,7 @@ bool SolverSfMRGBD::solveNextFrame(int64_t time_ns, const sof::FrameState& frame
     map_.add_keyframe(time_ns, {prev_rig_from_world_}, {},  // preintegration
                       obs_vector_, tr_landmarks);
     if (sba_service_) {
-      static_cast<SbaServiceBase*>(sba_service_.get())->trigger(solver_settings.sba);
+      static_cast<SbaServiceBase*>(sba_service_.get())->trigger();
     }
   }
 

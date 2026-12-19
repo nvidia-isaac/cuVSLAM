@@ -18,6 +18,7 @@
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "common/include_gtest.h"
@@ -104,20 +105,20 @@ Image MakeImage(const void* pixels, int32_t width, int32_t height, int32_t bytes
   return img;
 }
 
-Odometry::Config MakeConfig(Odometry::OdometryMode mode) {
-  Odometry::Config cfg;
-  cfg.odometry_mode = mode;
-  cfg.async_sba = false;
-  cfg.enable_observations_export = true;
-  if (mode == Odometry::OdometryMode::RGBD) {
-    cfg.rgbd_settings.depth_scale_factor = 1000.f;
-    cfg.rgbd_settings.depth_camera_id = 0;
+// `mode` is a value of odometry.odometry_mode: mono, rgbd or multisensor.
+std::vector<cuvslam::ParamValue> MakeParams(const std::string& mode) {
+  std::vector<cuvslam::ParamValue> params = {{"odometry.odometry_mode", "\"" + mode + "\""},
+                                             {"odometry.sba.async", "false"},
+                                             {"odometry.enable_observations_export", "true"}};
+  if (mode == "rgbd") {
+    params.push_back({"odometry.rgbd_settings.depth_scale_factor", "1000"});
+    params.push_back({"odometry.rgbd_settings.depth_camera_id", "0"});
   }
-  if (mode == Odometry::OdometryMode::Multisensor) {
-    cfg.multisensor_settings.depth_camera_ids = {0};
-    cfg.multisensor_settings.depth_scale_factor = 1000.f;
+  if (mode == "multisensor") {
+    params.push_back({"odometry.multisensor_settings.depth_camera_ids", "[0]"});
+    params.push_back({"odometry.multisensor_settings.depth_scale_factor", "1000"});
   }
-  return cfg;
+  return params;
 }
 
 // Keeps a host buffer and, when requested, its device copy, so the same data can be passed in either memory space.
@@ -156,13 +157,13 @@ struct RunResult {
 };
 
 // Tracks a sliding texture with a constant mask; an empty mask means no mask is passed.
-RunResult TrackSequence(Odometry::OdometryMode mode, const std::vector<uint8_t>& mask, int32_t mask_width,
+RunResult TrackSequence(const std::string& mode, const std::vector<uint8_t>& mask, int32_t mask_width,
                         int32_t mask_height, bool on_gpu, int num_frames) {
-  Odometry odometry(MakeMonoRig(), MakeConfig(mode));
+  Odometry odometry(MakeMonoRig(), MakeParams(mode));
   const auto texture = MakeTexture();
   const std::vector<uint16_t> depth(kWidth * kHeight, kDepthMm);
   const Buffer depth_buffer(depth, on_gpu);
-  const bool uses_depth = mode == Odometry::OdometryMode::RGBD || mode == Odometry::OdometryMode::Multisensor;
+  const bool uses_depth = mode == "rgbd" || mode == "multisensor";
   std::unique_ptr<Buffer> mask_buffer;
   if (!mask.empty()) {
     mask_buffer = std::make_unique<Buffer>(mask, on_gpu);
@@ -212,11 +213,11 @@ TEST(Mask, RejectsInvalidMasks) {
   unknown_camera.camera_index = 1;
 
   for (const Image& mask : {no_buffer, wrong_type, wrong_encoding, empty, unknown_camera}) {
-    Odometry odometry(MakeMonoRig(), MakeConfig(Odometry::OdometryMode::Mono));
+    Odometry odometry(MakeMonoRig(), MakeParams("mono"));
     EXPECT_THROW(odometry.Track({image}, {mask}), std::invalid_argument);
   }
 
-  Odometry odometry(MakeMonoRig(), MakeConfig(Odometry::OdometryMode::Mono));
+  Odometry odometry(MakeMonoRig(), MakeParams("mono"));
   EXPECT_THROW(odometry.Track({image}, {ValidHostMask(mask_pixels), ValidHostMask(mask_pixels)}),
                std::invalid_argument);
 }
@@ -229,8 +230,8 @@ TEST(Mask, RgbdLowResolutionMaskMatchesUpscaled) {
   const auto full = MakeCenterMask(kWidth, kHeight);
   for (bool on_gpu : {false, true}) {
     SCOPED_TRACE(on_gpu ? "device memory" : "host memory");
-    const auto expected = TrackSequence(Odometry::OdometryMode::RGBD, full, kWidth, kHeight, on_gpu, 10);
-    const auto actual = TrackSequence(Odometry::OdometryMode::RGBD, half, kWidth / 2, kHeight / 2, on_gpu, 10);
+    const auto expected = TrackSequence("rgbd", full, kWidth, kHeight, on_gpu, 10);
+    const auto actual = TrackSequence("rgbd", half, kWidth / 2, kHeight / 2, on_gpu, 10);
     EXPECT_GT(expected.observations_per_frame.back(), 0u);
     EXPECT_EQ(actual.observations_per_frame, expected.observations_per_frame);
     EXPECT_EQ(actual.valid_per_frame, expected.valid_per_frame);
@@ -240,10 +241,10 @@ TEST(Mask, RgbdLowResolutionMaskMatchesUpscaled) {
 // A device mask has to apply to the frame it was passed with, starting with the first one.
 TEST(Mask, DeviceMaskAppliesToCurrentFrame) {
   const std::vector<uint8_t> exclude_all(kWidth * kHeight, 1);
-  const auto unmasked = TrackSequence(Odometry::OdometryMode::Mono, {}, kWidth, kHeight, true, 1);
+  const auto unmasked = TrackSequence("mono", {}, kWidth, kHeight, true, 1);
   ASSERT_GT(unmasked.observations_per_frame[0], 0u);
 
-  const auto masked = TrackSequence(Odometry::OdometryMode::Mono, exclude_all, kWidth, kHeight, true, 3);
+  const auto masked = TrackSequence("mono", exclude_all, kWidth, kHeight, true, 3);
   for (size_t frame = 0; frame < masked.observations_per_frame.size(); ++frame) {
     EXPECT_EQ(masked.observations_per_frame[frame], 0u) << "frame " << frame;
   }
@@ -258,7 +259,7 @@ TEST(Mask, MultisensorExcludeAllDoesNotThrow) {
   const std::vector<uint8_t> exclude_all(kWidth * kHeight, 1);
   for (bool on_gpu : {false, true}) {
     SCOPED_TRACE(on_gpu ? "device memory" : "host memory");
-    EXPECT_NO_THROW(TrackSequence(Odometry::OdometryMode::Multisensor, exclude_all, kWidth, kHeight, on_gpu, 5));
+    EXPECT_NO_THROW(TrackSequence("multisensor", exclude_all, kWidth, kHeight, on_gpu, 5));
   }
 }
 

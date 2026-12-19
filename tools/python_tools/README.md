@@ -412,6 +412,25 @@ cuvslam_tracker \
 
 For ROS bag input, first convert the bag to EDEX with `rosbag_extract_edex`.
 
+### Parameters
+
+The tracking flags set the cuVSLAM parameters of the same name: `--odometry_mode` sets `odometry.odometry_mode`,
+`--max_map_size` sets `slam.max_pose_graph_nodes`. `cuvslam_tracker`, `cuvslam_reporter` and `cuvslam_validator` also take the
+parameter options of every cuVSLAM tool: `--profile FILE` for a JSON profile and `--set KEY=VALUE` for one value, both
+repeatable, and `--help-params [SUBTREE]` to list the parameters. The `"params"` object of the EDEX header, the
+profiles and `--set` apply after the flags, in that order, so the last one wins:
+
+```bash
+cuvslam_tracker \
+    --dataset /path/to/datasets/converted/kitti/00 \
+    --set odometry.sof.num_desired_tracks=600 \
+    --print_config
+```
+
+`--use_slam` and `--async_sba` pick the tracker mode, which sets `odometry.sba.async` and `slam.reproduce_mode`; with SLAM,
+`--sync_slam` must be the opposite of `--async_sba`. `--print_config` prints every parameter in effect, and the stats
+JSON records `odometry_mode` as the parameter value, such as `multicamera`.
+
 ## Reporting
 
 Run one dataset config:
