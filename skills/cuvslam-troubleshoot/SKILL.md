@@ -96,6 +96,9 @@ If the user has not provided a config, say:
 
 > "To root cause this accurately I need the cuVSLAM configuration you were using. Please share the parameters file (for Isaac ROS) or the relevant `Odometry.Config` / `CUVSLAM_Configuration` settings you had set when the issue occurred."
 
+First find out which pose is wrong, as the intro of `TROUBLESHOOTING.md` in the cuVSLAM checkout describes. For Isaac
+ROS topics and parameters, see `references/isaac-ros-visual-slam-usage.md`.
+
 Key parameters to note once you have the config:
 - `tracking_mode` (Isaac ROS) / `OdometryMode` (Python) — `0`/`Multicamera` is VO-only, while
   `1`/`Inertial` requires and uses an IMU. `Multisensor` is different: it automatically enables IMU fusion only when
@@ -105,7 +108,8 @@ Key parameters to note once you have the config:
 - `rectified_images` (Isaac ROS) / `rectified_stereo_camera` (C++ API) — wrong value flips the entire stereo pipeline
 - `image_jitter_threshold_ms` — tolerated gap between consecutive frames (exceeding it only logs a warning), not a tolerance between cameras
 - `Tracker.Mode` plus the `async_sba` / `sync_mode` that must match it — affects reproducibility
-- `enable_slam` / loop closure settings — SLAM should only be tuned after odometry is solid
+- `enable_localization_n_mapping` (Isaac ROS) / `Tracker.Mode` and loop closure settings — SLAM should only be tuned
+  after odometry is solid
 - `denoise_input_images`, `imu_from_left` — sensor-specific flags
 - Any border/masking parameters — may inadvertently block features
 

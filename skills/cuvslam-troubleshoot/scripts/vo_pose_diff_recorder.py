@@ -29,7 +29,9 @@ Or launched from a launch file via ExecuteProcess.
 
 import argparse
 import math
+import os
 import sys
+import tempfile
 
 import rclpy
 from rclpy.node import Node
@@ -94,7 +96,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         '--output',
-        default='/tmp/vo_pose_diff.txt',
+        default=os.path.join(tempfile.gettempdir(), 'vo_pose_diff.txt'),
         help='Output CSV file path',
     )
     # Strip ROS2 args before argparse sees them

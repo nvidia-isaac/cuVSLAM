@@ -26,6 +26,8 @@ Usage:
         enable_debug_mode:=true debug_dump_path:=/tmp/cuvslam_dump
 """
 import os
+import tempfile
+
 import launch
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, TimerAction
 from launch.substitutions import LaunchConfiguration
@@ -63,7 +65,7 @@ def generate_launch_description():
     )
     debug_dump_path_arg = DeclareLaunchArgument(
         'debug_dump_path',
-        default_value='/tmp/cuvslam_dump',
+        default_value=os.path.join(tempfile.gettempdir(), 'cuvslam_dump'),
         description='Directory for the debug dump (used when enable_debug_mode=true)',
     )
     pose_diff_file_arg = DeclareLaunchArgument(
