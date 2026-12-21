@@ -13,12 +13,12 @@ Alternatively, you can [build cuVSLAM from source](../README.md#build-cuvslam) a
 
 #### Using Venv
 
-The examples need Python 3.11 or newer, which [uv](https://docs.astral.sh/uv/getting-started/installation/) provides
+The examples need Python 3.12 to 3.14, which [uv](https://docs.astral.sh/uv/getting-started/installation/) provides
 even where the system Python is older, such as on Ubuntu 22.04 and Jetson Orin (JetPack 6). Create a virtual
 environment, then install the `cp312-abi3` PyCuVSLAM wheel into it:
 
 ```bash
-uv venv --managed-python --seed --python 3.12 .venv
+uv venv --seed --python '>=3.12,<3.15' .venv
 source .venv/bin/activate
 ```
 
@@ -32,8 +32,9 @@ See the [Docker README](../docker/README.md) for building and running PyCuVSLAM 
 pip install -r requirements.txt
 ```
 
-The shared example requirements pin `numpy==2.2.6`. If you install an additional camera SDK Python wrapper, make sure it
-is compatible with NumPy 2.x and does not downgrade NumPy. For ZED examples, see
+`requirements.txt` is a hashed lock compiled from `requirements.in`, which holds the minimum versions; the lock's header
+shows the command that regenerates it. If you install an additional camera SDK Python wrapper, make sure it is
+compatible with the locked NumPy 2.x and does not downgrade NumPy. For ZED examples, see
 [ZED SDK Installation](zed/README.md#zed-sdk-installation).
 
 ## Examples and Guides

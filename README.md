@@ -215,12 +215,13 @@ Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS 
 To install:
 
 1. Create and activate a virtual environment. The [examples](examples/README.md) and
-   [`cuvslam-tools`](tools/python_tools/README.md) need Python 3.11 or newer, because the last Pillow release for
-   Python 3.10 has unfixed vulnerabilities. [uv](https://docs.astral.sh/uv/getting-started/installation/) provides
-   Python 3.12 even where the system Python is 3.10, as on Ubuntu 22.04 and so JetPack 6 on Jetson Orin:
+   [`cuvslam-tools`](tools/python_tools/README.md) need Python 3.12 to 3.14: the last Pillow release for Python 3.10
+   has unfixed vulnerabilities, and current NumPy and SciPy releases need 3.12.
+   [uv](https://docs.astral.sh/uv/getting-started/installation/) uses an installed Python from that range and
+   downloads one where there is none, as on Ubuntu 22.04 and so JetPack 6 on Jetson Orin:
 
    ```bash
-   uv venv --managed-python --seed --python 3.12 .venv
+   uv venv --seed --python '>=3.12,<3.15' .venv
    source .venv/bin/activate
    ```
 
@@ -294,7 +295,7 @@ For Python usage, [pre-built wheels](#install-from-wheels) are the recommended a
 * `apt update && apt install g++ cmake git git-lfs python3-dev python3-venv`
     * git + git-lfs to clone this repository
     * CMake 3.19+, gcc
-    * Python 3.10+ for the Python bindings; 3.11+ for the examples and tools
+    * Python 3.10+ for the Python bindings; 3.12 to 3.14 for the examples and tools
 
 ### Build on local x86
 
@@ -385,9 +386,9 @@ nvidia-smi --query-gpu=compute_cap --format=csv,noheader   # e.g. 8.7 -> use 87
 ### Enable rerun visualizer for C++ code
 
 1. Create virtual environment and install rerun SDK, with [uv](https://docs.astral.sh/uv/getting-started/installation/)
-   providing Python 3.12:
+   providing a supported Python:
    ```bash
-   uv venv --managed-python --seed --python 3.12 .venv
+   uv venv --seed --python '>=3.12,<3.15' .venv
    source .venv/bin/activate
    pip install rerun-sdk==0.33.1
    ```
@@ -411,8 +412,7 @@ RERUN=1 ctest --output-on-failure
 **A**: Pre-built wheels cover Python 3.10 (`cp310`), 3.11 (`cp311`) and 3.12 or later (`cp312-abi3`) on x86_64 with
 Ubuntu 22.04 or newer, on Jetson Orin (`cu12`) and on Jetson Thor (`cu13`); see the
 [wheel table](#install-from-wheels). When built from source, PyCuVSLAM supports Python 3.10 and later. The examples
-and tools need Python 3.11 or newer; on Ubuntu 22.04 and Jetson Orin, see the uv setup under
-[Install from Wheels](#install-from-wheels).
+and tools need Python 3.12 to 3.14; see the uv setup under [Install from Wheels](#install-from-wheels).
 
 
 # Troubleshooting

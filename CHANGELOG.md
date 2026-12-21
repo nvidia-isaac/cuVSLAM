@@ -12,12 +12,16 @@
 - Building the AnyLoc engine from source runs the same script and needs uv instead of a Python 3.10 to 3.12 with the
   venv module. `CUVSLAM_ANYLOC_PYTHON` and `CUVSLAM_DINOV2_CHECKPOINT` are gone: without network access, put the
   downloads into the build tree's `anyloc/`
-- The examples, `cuvslam-tools` and the ROS bag tools (`tools/ros/`) require Python 3.11 or newer, so they always get
+- The examples, `cuvslam-tools` and the ROS bag tools (`tools/ros/`) require Python 3.12 to 3.14, so they always get
   Pillow 13.0.0; the last Pillow release for Python 3.10 has unfixed vulnerabilities (BDSA-2026-37840 to
-  BDSA-2026-38134). The `cuvslam` wheels, including `cp310`, are unchanged. On Ubuntu 22.04 and Jetson Orin
-  (JetPack 6), whose system Python is 3.10, the README shows how to get Python 3.12 from uv and install the
-  `cp312-abi3` wheel. `docker/Dockerfile.realsense-cu12` installs everything into a uv-managed Python 3.12 venv, and
-  the evaluation runs in one
+  BDSA-2026-38134), and current NumPy and SciPy releases need 3.12. The `cuvslam` wheels, including `cp310`, are
+  unchanged. uv creates their environments with `--python '>=3.12,<3.15'`: it uses an installed Python from that range
+  and downloads one where there is none, as on Ubuntu 22.04 and Jetson Orin (JetPack 6), with the `cp312-abi3` wheel.
+  `docker/Dockerfile.realsense-cu12` and the evaluation use such an environment too
+- Their `requirements.txt` files, and the new `tools/python_tools/requirements.txt`, are hashed locks compiled by
+  `uv pip compile --universal` from `requirements.in` (`pyproject.toml` for `cuvslam-tools`), which hold the minimum
+  versions. The evaluation, dataset provisioning, `create_env.sh` and the trajectory skill's bootstrap install
+  `cuvslam-tools` from its lock
 - The AnyLoc model export runs on Python 3.11 or 3.12, which uv downloads when the machine has neither, so it also
   gets Pillow 13.0.0 and filelock 4.2.7. A work folder's Python 3.10 venv from an earlier run is recreated
 
@@ -25,6 +29,8 @@
 
 - `tools/ros/edex2bag` installs on Python 3.11 and newer: its `lz4`, `zstandard` and `ruamel.yaml` pins had no wheels
   there
+- Rerunning `create_env.sh` failed once `.env` existed; it now keeps the environment unless its Python is older than
+  3.12
 
 ## [18.0.0] - 2026-11-13
 

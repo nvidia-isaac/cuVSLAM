@@ -1,0 +1,9 @@
+# Python 3.12 to 3.14. Lowest versions without known vulnerabilities, and compatible-release ranges where the
+# examples depend on an API that changes between releases. requirements.txt is the hashed lock compiled from this
+# file; see its header for the command.
+numpy>=2.2.6
+opencv-python~=4.11
+pillow>=13.0.0
+pyyaml>=6.0.2
+rerun-sdk~=0.33.1
+scipy>=1.15.3

@@ -30,11 +30,11 @@ EVAL_STATS="$OUTPUT_DIR/eval/stats"
 mkdir -p "$EVAL_STATS"
 [ "$WRITE_HISTORY" = "true" ] && mkdir -p "$KPI_HISTORY"
 
-# cuvslam-tools needs Python 3.11 or newer, which the Ubuntu 22.04 and JetPack 6
-# images do not ship.
-echo "=== Creating the Python 3.12 evaluation environment ==="
+# cuvslam-tools needs Python 3.12 or newer, which the Ubuntu 22.04 and JetPack 6
+# images do not ship; uv downloads one there.
+echo "=== Creating the evaluation environment ==="
 EVAL_VENV=/tmp/eval-venv
-uv venv -q --managed-python --seed --python 3.12 "$EVAL_VENV"
+uv venv -q --seed --python '>=3.12,<3.15' "$EVAL_VENV"
 export VIRTUAL_ENV="$EVAL_VENV"
 export PATH="$EVAL_VENV/bin:$PATH"
 
@@ -47,7 +47,8 @@ echo "=== Installing cuvslam tools ==="
   python_tools_install_src="$(mktemp -d)"
   trap 'rm -rf "$python_tools_install_src"' EXIT
   cp -a /cuvslam/tools/python_tools/. "$python_tools_install_src/"
-  pip install "${python_tools_install_src}[pdf]"
+  pip install --require-hashes -r "${python_tools_install_src}/requirements.txt"
+  pip install --no-deps --no-build-isolation "${python_tools_install_src}"
 )
 
 # Evaluation records come from the dataset registry, not a local array. The

@@ -14,13 +14,14 @@ cd tools/python_tools
 source .env/bin/activate
 ```
 
-Or manually (cuvslam-tools needs Python 3.11+, which uv provides even on Ubuntu 22.04):
+Or manually (cuvslam-tools needs Python 3.12 to 3.14, which uv provides even on Ubuntu 22.04):
 
 ```bash
 cd tools/python_tools
-uv venv --managed-python --seed --python 3.12 .env
+uv venv --seed --python '>=3.12,<3.15' .env
 source .env/bin/activate
-pip install -e .
+pip install --require-hashes -r requirements.txt
+pip install --no-deps --no-build-isolation -e .
 ```
 
 ---

@@ -1,0 +1,4 @@
+# Build backend of pyproject.toml, locked with the dependencies so that `pip install --no-build-isolation` builds
+# cuvslam-tools without downloading an unpinned setuptools.
+setuptools>=65,<81
+wheel

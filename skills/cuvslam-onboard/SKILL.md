@@ -48,7 +48,7 @@ For a request for instructions only, explain the commands without starting downl
 - Ubuntu 22+ (x86_64 or aarch64/Jetson)
 - CUDA Toolkit 12 or 13 (https://developer.nvidia.com/cuda/toolkit)
 - System packages: `apt update && apt install g++ cmake git git-lfs python3-dev`
-- CMake 3.19+, Python 3.10+ (3.11+ for the examples and `cuvslam-tools`)
+- CMake 3.19+, Python 3.10+ (3.12 to 3.14 for the examples and `cuvslam-tools`)
 
 ## 2. Install PyCuVSLAM (Quickest Path)
 
@@ -67,11 +67,11 @@ Only these combinations are provided; use a source build for others. Pick the wh
 Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`): install it separately or with the
 `tensorrt` extra (not on Jetson Orin). The rest of cuVSLAM runs without it.
 
-The examples need Python 3.11+, so create the venv with uv, which provides Python 3.12 even on Ubuntu 22.04 and
-Jetson Orin (system Python 3.10), and install the `cp312-abi3` wheel:
+The examples need Python 3.12 to 3.14, so create the venv with uv, which downloads one where the system Python is
+older, as on Ubuntu 22.04 and Jetson Orin (system Python 3.10), and install the `cp312-abi3` wheel:
 
 ```bash
-uv venv --managed-python --seed --python 3.12 .venv && source .venv/bin/activate
+uv venv --seed --python '>=3.12,<3.15' .venv && source .venv/bin/activate
 pip install cuvslam_cu12-<version>-cp312-abi3-<platform>.whl   # or cuvslam_cu13-...
 pip install -r examples/requirements.txt   # rerun-sdk, numpy, etc.
 ```

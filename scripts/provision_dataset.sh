@@ -77,7 +77,8 @@ echo "=== Installing cuvslam tools for conversion ==="
   install_src="$(mktemp -d)"
   trap 'rm -rf "$install_src"' EXIT
   cp -a "$CUVSLAM_REPO_ROOT/tools/python_tools/." "$install_src/"
-  pip install --no-cache-dir "$install_src"
+  pip install --no-cache-dir --require-hashes -r "$install_src/requirements.txt"
+  pip install --no-cache-dir --no-deps --no-build-isolation "$install_src"
 )
 
 echo "=== Preparing $DATASET with $(dataset_registry prepare-module "$DATASET") ==="

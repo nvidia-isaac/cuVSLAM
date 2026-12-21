@@ -9,13 +9,14 @@ if ! command -v uv &> /dev/null; then
     exit 1
 fi
 
-# cuvslam-tools needs Python 3.11 or newer, which uv provides even where the system Python is older. A rerun keeps
-# the environment and what else is installed in it, such as the cuvslam binding, unless it is a Python 3.10 one.
-if [ -x .env/bin/python ] && ! .env/bin/python -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
-    echo "Removing the Python 3.10 environment in .env..."
+# cuvslam-tools needs Python 3.12 or newer, which uv provides even where the system Python is older. A rerun keeps
+# the environment and what else is installed in it, such as the cuvslam binding, unless its Python is older.
+if [ -x .env/bin/python ] && ! .env/bin/python -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2> /dev/null; then
+    echo "Removing the environment in .env, whose Python is older than 3.12..."
     rm -rf .env
 fi
-uv venv --allow-existing --managed-python --seed --python 3.12 .env
+uv venv --allow-existing --seed --python '>=3.12,<3.15' .env
 source .env/bin/activate
 pip install --upgrade pip
-pip install -e "${SCRIPT_DIR}/../python_tools"
+pip install --require-hashes -r "${SCRIPT_DIR}/../python_tools/requirements.txt"
+pip install --no-deps --no-build-isolation -e "${SCRIPT_DIR}/../python_tools"

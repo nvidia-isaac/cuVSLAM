@@ -15,23 +15,22 @@ It provides command-line tools for:
 
 ## Install
 
-`cuvslam-tools` needs Python 3.11 or newer, which [uv](https://docs.astral.sh/uv/getting-started/installation/)
+`cuvslam-tools` needs Python 3.12 to 3.14, which [uv](https://docs.astral.sh/uv/getting-started/installation/)
 provides even where the system Python is older, such as on Ubuntu 22.04 and Jetson Orin (JetPack 6). From the
 repository root:
 
 ```bash
 cd tools/python_tools
-uv venv --managed-python --seed --python 3.12 .env
+uv venv --seed --python '>=3.12,<3.15' .env
 source .env/bin/activate
-pip install --upgrade pip
-pip install -e .
+pip install --require-hashes -r requirements.txt
+pip install --no-deps --no-build-isolation -e .
 ```
 
-With PDF report support:
-
-```bash
-pip install -e ".[pdf]"
-```
+`requirements.txt` is the hashed lock of the dependencies, PDF report support included, compiled from
+`pyproject.toml` and `requirements-build.in`; its header shows the command that regenerates it. To use different
+versions of the dependencies, install with `pip install -e ".[pdf]"` instead, which takes the minimum versions in
+`pyproject.toml`.
 
 `cuvslam_tracker`, `cuvslam_reporter`, `cuvslam_vpr_reporter`, `cuvslam_vpr_vocabulary`, and `cuvslam_validator` require the `cuvslam` Python binding in the same environment. Dataset preparation, ROS bag conversion, and undistortion should stay usable without importing `cuvslam` when their workflows do not need it.
 

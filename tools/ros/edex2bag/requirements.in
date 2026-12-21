@@ -1,0 +1,7 @@
+# Python 3.12 to 3.14. Lowest versions without known vulnerabilities; rosbags stays on the API bag_writer.py uses
+# (rosbags.serde, removed in 0.10). requirements.txt is the hashed lock compiled from this file; see its header for
+# the command.
+numpy>=2.2.6
+pillow>=13.0.0
+rosbags~=0.9.6
+scipy>=1.15.3

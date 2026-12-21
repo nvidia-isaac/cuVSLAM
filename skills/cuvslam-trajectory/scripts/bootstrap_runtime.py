@@ -87,16 +87,17 @@ def _glibc_tag() -> str:
     return f"manylinux_{match.group(1)}_{match.group(2)}"
 
 
+_MIN_PYTHON = (3, 12)
+
+
 def _python_tag() -> str:
     version = sys.version_info
-    if version[:2] == (3, 11):
-        return "cp311"
-    if version >= (3, 12):
+    if version >= _MIN_PYTHON:
         return "cp312-abi3"
     raise RuntimeError(
-        f"cuvslam-tools needs Python 3.11 or newer, got {version.major}.{version.minor}; "
+        f"cuvslam-tools needs Python 3.12 or newer, got {version.major}.{version.minor}; "
         "on Ubuntu 22.04 or Jetson Orin, run this script with "
-        "`uv run --managed-python --python 3.12 --no-project bootstrap_runtime.py ...`"
+        "`uv run --python '>=3.12,<3.15' --no-project bootstrap_runtime.py ...`"
     )
 
 
@@ -186,7 +187,7 @@ def _healthy(python: Path, expected_version: str) -> bool:
             "-c",
             (
                 "import sys; "
-                "assert sys.version_info >= (3, 11), sys.version; "
+                f"assert sys.version_info >= {_MIN_PYTHON}, sys.version; "
                 "import cuvslam, cuvslam_tools; "
                 "version = cuvslam.get_version(); "
                 f"assert version[0].split('+', 1)[0] == {expected_version!r}, version; "
@@ -202,11 +203,11 @@ def _healthy(python: Path, expected_version: str) -> bool:
     return False
 
 
-def _below_python_3_11(python: Path) -> bool:
+def _below_min_python(python: Path) -> bool:
     if not python.is_file():
         return False
     probe = subprocess.run(
-        [str(python), "-c", "import sys; raise SystemExit(sys.version_info < (3, 11))"],
+        [str(python), "-c", f"import sys; raise SystemExit(sys.version_info < {_MIN_PYTHON})"],
         capture_output=True,
     )
     return probe.returncode == 1
@@ -268,14 +269,17 @@ def main() -> int:
     try:
         # Re-running venv is safe and repairs missing launchers after an interrupted
         # creation. Pip then repairs partial package installations in place. A venv
-        # of Python 3.10 cannot be upgraded in place, so it is recreated.
+        # of an older Python cannot be upgraded in place, so it is recreated.
         venv_command = [sys.executable, "-m", "venv", str(venv)]
-        if _below_python_3_11(python):
+        if _below_min_python(python):
             venv_command.append("--clear")
         _run(venv_command)
         _run([str(python), "-m", "pip", "install", "--upgrade", "pip"])
-        _run([str(python), "-m", "pip", "install", "-e", str(repo / "tools" / "python_tools")])
-        _run([str(python), "-m", "pip", "install", "--force-reinstall", wheel_source])
+        tools = repo / "tools" / "python_tools"
+        # The lock also holds pyyaml, the wheel's only dependency, so nothing installs unpinned.
+        _run([str(python), "-m", "pip", "install", "--require-hashes", "-r", str(tools / "requirements.txt")])
+        _run([str(python), "-m", "pip", "install", "--no-deps", "--no-build-isolation", "-e", str(tools)])
+        _run([str(python), "-m", "pip", "install", "--force-reinstall", "--no-deps", wheel_source])
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Runtime installation failed: {exc}\n")
     if not _healthy(python, expected_version):
