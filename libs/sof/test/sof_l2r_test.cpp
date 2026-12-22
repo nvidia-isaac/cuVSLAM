@@ -71,7 +71,7 @@ void LogMatches(const std::string& name, const Sources& sources, const Metas& me
   // Reuse the shared visualizer: it owns the spawned viewer and the blocking flush on shutdown.
   const rerun::RecordingStream& rec = visualizer::RerunVisualizer::getInstance().getRecordingStream();
   rec.log(name + "/image", rerun::Image(composite.data(), {static_cast<uint32_t>(2 * w), static_cast<uint32_t>(h)},
-                                        rerun::datatypes::ColorModel::L));
+                                        rerun::ColorModel::L));
   rec.log(name + "/image/matches", rerun::LineStrips2D(strips).with_colors(rerun::Color(0, 255, 0)).with_radii(0.5f));
   // The test process exits right after this, so push the data out before teardown.
   std::ignore = rec.flush_blocking();

@@ -29,7 +29,7 @@ void LSIGridVisualizer::LogCell(const LSIGrid& lsi, HashCellId hash_cell_id,
   const auto& rec = visualizer::RerunVisualizer::getInstance().getRecordingStream();
   const rerun::components::Position3D center = {xyz.x(), xyz.y(), xyz.z()};
   const float cell_size = lsi.GetCellSize();
-  const std::vector<rerun::datatypes::Vec3D> size = {{cell_size, cell_size, cell_size}};
+  const std::vector<rerun::Vec3D> size = {{cell_size, cell_size, cell_size}};
   const rerun::Rgba32 color(rand() % 256, rand() % 256, rand() % 256);
   rec.log("world/lsi_cells/" + name, rerun::Boxes3D::from_centers_and_sizes(center, size).with_colors({color}));
 

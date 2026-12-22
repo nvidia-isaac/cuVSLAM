@@ -277,7 +277,7 @@ class RerunVisualizer:
                         lc_landmarks: Optional[vslam.Slam.Landmarks] = None,
                         gravity: Optional[np.ndarray] = None) -> None:
         """Visualize current frame state using Rerun."""
-        rr.set_time_sequence("frame", sequence=frame_id)
+        rr.set_time("frame", sequence=frame_id)
         if odom_pose is not None:
             self.odom_trajectory.append(odom_pose.translation)
             rr.log("world/odom_trajectory", rr.LineStrips3D(self.odom_trajectory))
@@ -293,7 +293,7 @@ class RerunVisualizer:
         self._log_landmarks(last_landmarks)
         self._log_slam_landmarks("map", map_landmarks, color=[[128, 128, 255]])
         self._log_slam_landmarks("lc", lc_landmarks, color=[[0, 255, 0]], ui_radius=2.5)
-        rr.log("world/landmarks", rr.Points3D(final_landmarks.values()))
+        rr.log("world/landmarks", rr.Points3D(list(final_landmarks.values())))
         rr.log('world/loop_closure_poses', rr.Points3D(
             [lc.translation for lc in loop_closures.values()], colors=[[255, 0, 0]], radii=rr.Radius.ui_points(2.5)
         ))
