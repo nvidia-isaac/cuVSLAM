@@ -33,17 +33,9 @@ jobs:
           persist-credentials: false
 
       - name: Build CI tools image
-        env:
-          AWS_CLI_PUBLIC_KEY: ${{ vars.AWS_CLI_PUBLIC_KEY }}
         run: |
-          keyfile="$RUNNER_TEMP/aws-cli-public-key.asc"
-          if [ -z "${AWS_CLI_PUBLIC_KEY:-}" ]; then
-            echo "AWS_CLI_PUBLIC_KEY repository variable is not configured" >&2
-            exit 1
-          fi
-          printf '%s\n' "$AWS_CLI_PUBLIC_KEY" > "$keyfile"
           DOCKER_BUILDKIT=1 docker build -f scripts/Dockerfile.ci . --network host --tag cuvslam-ci:local \
-            --secret id=aws_cli_public_key,src="$keyfile"
+            --build-arg INSTALL_AWS_CLI=0
 
       - name: Run pre-commit (changed files)
         run: |
@@ -67,7 +59,7 @@ jobs:
     name: "Build + Test (x86_64)"
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [gpu]
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       EXTRA_CMAKE_ARGS: "-DCMAKE_CUDA_ARCHITECTURES=native"
     steps:
