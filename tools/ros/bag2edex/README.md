@@ -6,7 +6,7 @@ even where the system Python is older, such as on Ubuntu 22.04:
 cd tools/ros/bag2edex
 uv venv --seed --python '>=3.12,<3.15' .env
 source .env/bin/activate
-pip install -r requirements.txt
+uv pip install -r requirements.txt
 deactivate
 ```
 

@@ -226,22 +226,23 @@ To install:
    ```
 
    To use only the `cuvslam` module from the system Python 3.10, for example next to ROS 2 Humble, create the
-   environment with `python3 -m venv` instead and use the `cp310` wheel.
+   environment with `python3 -m venv` instead, use the `cp310` wheel, and run `pip` where the steps below run
+   `uv pip`.
 2. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest).
 3. Download the wheel matching the table above and the environment's Python: `cp312-abi3` in the uv environment. Pick
    `cu12` or `cu13` for your CUDA Toolkit; on Jetson, Orin uses `cu12` and Thor uses `cu13`.
 4. Install with pip, from the folder you downloaded the wheel to or with its full path:
 
    ```bash
-   pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit; or cuvslam_cu13-*.whl
-   pip install "./cuvslam_cu12-<version>-<tags>.whl[cuda]" # with CUDA Toolkit wheels from PyPI
+   uv pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit; or cuvslam_cu13-*.whl
+   uv pip install "./cuvslam_cu12-<version>-<tags>.whl[cuda]" # with CUDA Toolkit wheels from PyPI
    ```
 
 5. For the examples, get the repository and install their requirements:
 
    ```bash
    git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM
-   pip install -r examples/requirements.txt
+   uv pip install -r examples/requirements.txt
    ```
 
 Install only one of `cuvslam-cu12` and `cuvslam-cu13` in an environment: both provide the `cuvslam` module, and
@@ -390,7 +391,7 @@ nvidia-smi --query-gpu=compute_cap --format=csv,noheader   # e.g. 8.7 -> use 87
    ```bash
    uv venv --seed --python '>=3.12,<3.15' .venv
    source .venv/bin/activate
-   pip install rerun-sdk==0.33.1
+   uv pip install rerun-sdk==0.33.1
    ```
 2. Specify virtual env with `CUVSLAM_TOOLS_PYENV` environment variable
    (defaults to `.venv` in repository root).

@@ -274,7 +274,6 @@ def main() -> int:
         if _below_min_python(python):
             venv_command.append("--clear")
         _run(venv_command)
-        _run([str(python), "-m", "pip", "install", "--upgrade", "pip"])
         tools = repo / "tools" / "python_tools"
         # The lock also holds pyyaml, the wheel's only dependency, so nothing installs unpinned.
         _run([str(python), "-m", "pip", "install", "--require-hashes", "-r", str(tools / "requirements.txt")])

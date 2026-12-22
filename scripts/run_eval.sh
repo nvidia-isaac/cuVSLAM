@@ -34,21 +34,21 @@ mkdir -p "$EVAL_STATS"
 # images do not ship; uv downloads one there.
 echo "=== Creating the evaluation environment ==="
 EVAL_VENV=/tmp/eval-venv
-uv venv -q --seed --python '>=3.12,<3.15' "$EVAL_VENV"
+uv venv -q --python '>=3.12,<3.15' "$EVAL_VENV"
 export VIRTUAL_ENV="$EVAL_VENV"
 export PATH="$EVAL_VENV/bin:$PATH"
 
 echo "=== Installing cuvslam python bindings against $OUTPUT_DIR/build ==="
 CUVSLAM_BUILD_DIR="$OUTPUT_DIR/build" SKBUILD_BUILD_DIR=/tmp/skbuild \
-  pip install /cuvslam/python/
+  uv pip install /cuvslam/python/
 
 echo "=== Installing cuvslam tools ==="
 (
   python_tools_install_src="$(mktemp -d)"
   trap 'rm -rf "$python_tools_install_src"' EXIT
   cp -a /cuvslam/tools/python_tools/. "$python_tools_install_src/"
-  pip install --require-hashes -r "${python_tools_install_src}/requirements.txt"
-  pip install --no-deps --no-build-isolation "${python_tools_install_src}"
+  uv pip install --require-hashes -r "${python_tools_install_src}/requirements.txt"
+  uv pip install --no-deps --no-build-isolation "${python_tools_install_src}"
 )
 
 # Evaluation records come from the dataset registry, not a local array. The

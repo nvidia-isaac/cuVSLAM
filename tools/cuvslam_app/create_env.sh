@@ -17,6 +17,5 @@ if [ -x .env/bin/python ] && ! .env/bin/python -c 'import sys; sys.exit(sys.vers
 fi
 uv venv --allow-existing --seed --python '>=3.12,<3.15' .env
 source .env/bin/activate
-pip install --upgrade pip
-pip install --require-hashes -r "${SCRIPT_DIR}/../python_tools/requirements.txt"
-pip install --no-deps --no-build-isolation -e "${SCRIPT_DIR}/../python_tools"
+uv pip install --require-hashes -r "${SCRIPT_DIR}/../python_tools/requirements.txt"
+uv pip install --no-deps --no-build-isolation -e "${SCRIPT_DIR}/../python_tools"

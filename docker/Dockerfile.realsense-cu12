@@ -69,8 +69,8 @@ RUN /tmp/install_tensorrt.sh && rm /tmp/install_tensorrt.sh
 COPY . /tmp/cuvslam_src
 RUN cmake -DCMAKE_BUILD_TYPE=Release -S /tmp/cuvslam_src -B /tmp/cuvslam_build \
     && make -j$(nproc) -C /tmp/cuvslam_build cuvslam anyloc_engine_builder \
-    && CUVSLAM_BUILD_DIR=/tmp/cuvslam_build pip3 install /tmp/cuvslam_src/python/ \
-    && pip3 install -r /tmp/cuvslam_src/examples/requirements.txt \
+    && CUVSLAM_BUILD_DIR=/tmp/cuvslam_build uv pip install /tmp/cuvslam_src/python/ \
+    && uv pip install -r /tmp/cuvslam_src/examples/requirements.txt \
     && rm -rf /tmp/cuvslam_src /tmp/cuvslam_build
 
 # Install additional GUI dependencies for rerun-sdk

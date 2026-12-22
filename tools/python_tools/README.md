@@ -23,18 +23,18 @@ repository root:
 cd tools/python_tools
 uv venv --seed --python '>=3.12,<3.15' .env
 source .env/bin/activate
-pip install --require-hashes -r requirements.txt
-pip install --no-deps --no-build-isolation -e .
+uv pip install --require-hashes -r requirements.txt
+uv pip install --no-deps --no-build-isolation -e .
 ```
 
 `requirements.txt` is the hashed lock of the dependencies, PDF report support included, compiled from
 `pyproject.toml` and `requirements-build.in`; its header shows the command that regenerates it. To use different
-versions of the dependencies, install with `pip install -e ".[pdf]"` instead, which takes the minimum versions in
+versions of the dependencies, install with `uv pip install -e ".[pdf]"` instead, which takes the minimum versions in
 `pyproject.toml`.
 
 `cuvslam_tracker`, `cuvslam_reporter`, `cuvslam_vpr_reporter`, `cuvslam_vpr_vocabulary`, and `cuvslam_validator` require the `cuvslam` Python binding in the same environment. Dataset preparation, ROS bag conversion, and undistortion should stay usable without importing `cuvslam` when their workflows do not need it.
 
-For offline map repair, install the optional client dependencies with `pip install -e ".[map-repair]"`.
+For offline map repair, install the optional client dependencies with `uv pip install -e ".[map-repair]"`.
 The NeMo server uses a separate environment because its NumPy requirement differs from this package's pin.
 See the [offline map repair guide](cuvslam_tools/offline_map_repair/README.md) for installation and the full workflow.
 
@@ -43,7 +43,7 @@ See the [offline map repair guide](cuvslam_tools/offline_map_repair/README.md) f
 If you have a released wheel that matches your platform, Python version, and CUDA version, install it into the same environment:
 
 ```bash
-pip install /path/to/cuvslam_cu*.whl
+uv pip install /path/to/cuvslam_cu*.whl
 ```
 
 When installing from this source tree, build cuVSLAM first, then install the binding from `python`. From `tools/python_tools`:
@@ -54,7 +54,7 @@ mkdir -p ../build
 ./build_release.sh
 
 cd tools/python_tools
-CUVSLAM_BUILD_DIR=/path/to/build/folder pip install ../../python/
+CUVSLAM_BUILD_DIR=/path/to/build/folder uv pip install ../../python/
 ```
 
 `CUVSLAM_BUILD_DIR` must be an absolute path to the cuVSLAM build directory and must contain:

@@ -23,11 +23,10 @@ echo "Activating virtual environment..."
 source .env/bin/activate
 
 echo "Installing pycuvslam-tools and its dependencies..."
-pip install --upgrade pip
 
 SCRIPT_FULL_PATH="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
-pip install --require-hashes -r "$SCRIPT_FULL_PATH/requirements.txt"
-pip install --no-deps --no-build-isolation -e "$SCRIPT_FULL_PATH"
+uv pip install --require-hashes -r "$SCRIPT_FULL_PATH/requirements.txt"
+uv pip install --no-deps --no-build-isolation -e "$SCRIPT_FULL_PATH"
 
 echo ""
 echo "✓ Virtual environment created and dependencies installed!"

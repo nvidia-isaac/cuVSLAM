@@ -29,7 +29,7 @@ See the [Docker README](../docker/README.md) for building and running PyCuVSLAM 
 ### Install Example Dependencies
 
 ```bash
-pip install -r requirements.txt
+uv pip install -r requirements.txt
 ```
 
 `requirements.txt` is a hashed lock compiled from `requirements.in`, which holds the minimum versions; the lock's header

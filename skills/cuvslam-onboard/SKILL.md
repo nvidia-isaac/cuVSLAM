@@ -72,8 +72,8 @@ older, as on Ubuntu 22.04 and Jetson Orin (system Python 3.10), and install the 
 
 ```bash
 uv venv --seed --python '>=3.12,<3.15' .venv && source .venv/bin/activate
-pip install cuvslam_cu12-<version>-cp312-abi3-<platform>.whl   # or cuvslam_cu13-...
-pip install -r examples/requirements.txt   # rerun-sdk, numpy, etc.
+uv pip install cuvslam_cu12-<version>-cp312-abi3-<platform>.whl   # or cuvslam_cu13-...
+uv pip install -r examples/requirements.txt   # rerun-sdk, numpy, etc.
 ```
 
 To use only the `cuvslam` module from a system Python 3.10 (for example next to ROS 2 Humble), install the `cp310`
@@ -160,7 +160,7 @@ cuVSLAM supports these visual tracking modes:
 ```bash
 source .venv/bin/activate    # if using venv
 cd examples
-pip install -r requirements.txt
+uv pip install -r requirements.txt
 ```
 
 ### KITTI (Stereo Odometry) — quickest demo
