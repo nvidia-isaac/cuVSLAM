@@ -71,14 +71,17 @@ rm -rf "$raw_dir" "$converted_dir" "$tarball" "$root_file"
 mkdir -p "$raw_dir" "$converted_dir"
 
 # Converters, unlike the registry, need third-party packages; the tools package
-# declares them. The checkout is mounted read-only, so copy before pip runs.
+# declares them and pins them in uv.lock. The checkout is mounted read-only, so
+# copy before uv runs. The image's venv also holds tools of its own (tartanair,
+# pre-commit), which --inexact keeps; the image has no uv, so install the CI pin.
 echo "=== Installing cuvslam tools for conversion ==="
 (
   install_src="$(mktemp -d)"
   trap 'rm -rf "$install_src"' EXIT
   cp -a "$CUVSLAM_REPO_ROOT/tools/python_tools/." "$install_src/"
-  pip install --no-cache-dir --require-hashes -r "$install_src/requirements.txt"
-  pip install --no-cache-dir --no-deps --no-build-isolation "$install_src"
+  pip install --no-cache-dir "$(grep -m1 '^uv==' "$CUVSLAM_REPO_ROOT/scripts/requirements.txt")"
+  UV_PROJECT_ENVIRONMENT="$(python3 -c 'import sys; print(sys.prefix)')" \
+    uv sync -q --locked --inexact --no-editable --project "$install_src"
 )
 
 echo "=== Preparing $DATASET with $(dataset_registry prepare-module "$DATASET") ==="

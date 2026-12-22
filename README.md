@@ -212,38 +212,30 @@ the engine), not included in the wheels. The rest of cuVSLAM runs without it. In
 
 Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS installation is required.
 
-To install:
+To install with the [examples](examples/README.md):
 
-1. Create and activate a virtual environment. The [examples](examples/README.md) and
-   [`cuvslam-tools`](tools/python_tools/README.md) need Python 3.12 to 3.14: the last Pillow release for Python 3.10
-   has unfixed vulnerabilities, and current NumPy and SciPy releases need 3.12.
-   [uv](https://docs.astral.sh/uv/getting-started/installation/) uses an installed Python from that range and
-   downloads one where there is none, as on Ubuntu 22.04 and so JetPack 6 on Jetson Orin:
+1. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest) and download the `cp312-abi3`
+   wheel matching the table above. Pick `cu12` or `cu13` for your CUDA Toolkit; on Jetson, Orin uses `cu12` and Thor
+   uses `cu13`.
+2. Create the example environment with [uv](https://docs.astral.sh/uv/getting-started/installation/) and install the
+   wheel into it, by its full path or from the folder you downloaded it to:
 
    ```bash
-   uv venv --seed --python '>=3.12,<3.15' .venv
+   git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM/examples
+   uv sync                    # .venv with the locked example dependencies
    source .venv/bin/activate
+   uv pip install /path/to/cuvslam_cu12-<version>-cp312-abi3-<platform>.whl          # with a system CUDA Toolkit
+   uv pip install "/path/to/cuvslam_cu12-<version>-cp312-abi3-<platform>.whl[cuda]"  # with CUDA Toolkit wheels from PyPI
    ```
 
-   To use only the `cuvslam` module from the system Python 3.10, for example next to ROS 2 Humble, create the
-   environment with `python3 -m venv` instead, use the `cp310` wheel, and run `pip` where the steps below run
-   `uv pip`.
-2. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest).
-3. Download the wheel matching the table above and the environment's Python: `cp312-abi3` in the uv environment. Pick
-   `cu12` or `cu13` for your CUDA Toolkit; on Jetson, Orin uses `cu12` and Thor uses `cu13`.
-4. Install with pip, from the folder you downloaded the wheel to or with its full path:
+   The examples need Python 3.12 to 3.14: the last Pillow release for Python 3.10 has unfixed vulnerabilities, and
+   current NumPy and SciPy releases need 3.12. `uv sync` takes an installed Python from that range, as declared in
+   `examples/pyproject.toml`, and downloads one where there is none, as on Ubuntu 22.04 and so JetPack 6 on Jetson Orin.
+   It also makes the environment match `examples/uv.lock` exactly, which removes the wheel: rerun it as
+   `uv sync --inexact`.
 
-   ```bash
-   uv pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit; or cuvslam_cu13-*.whl
-   uv pip install "./cuvslam_cu12-<version>-<tags>.whl[cuda]" # with CUDA Toolkit wheels from PyPI
-   ```
-
-5. For the examples, get the repository and install their requirements:
-
-   ```bash
-   git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM
-   uv pip install --require-hashes -r examples/requirements.txt
-   ```
+To use only the `cuvslam` module, install the wheel matching your Python into any virtual environment, for example
+the `cp310` wheel next to ROS 2 Humble on the system Python 3.10: `python3 -m venv .venv`, then `pip install` the wheel.
 
 Install only one of `cuvslam-cu12` and `cuvslam-cu13` in an environment: both provide the `cuvslam` module, and
 `import cuvslam` warns if more than one cuVSLAM package is installed.
@@ -386,14 +378,12 @@ nvidia-smi --query-gpu=compute_cap --format=csv,noheader   # e.g. 8.7 -> use 87
 
 ### Enable rerun visualizer for C++ code
 
-1. Create virtual environment and install rerun SDK, with [uv](https://docs.astral.sh/uv/getting-started/installation/)
-   providing a supported Python:
+1. Create the example environment, which holds the rerun SDK, with
+   [uv](https://docs.astral.sh/uv/getting-started/installation/):
    ```bash
-   uv venv --seed --python '>=3.12,<3.15' .venv
-   source .venv/bin/activate
-   uv pip install rerun-sdk==0.33.1
+   cd examples && uv sync && cd ..
    ```
-2. Specify virtual env with `CUVSLAM_TOOLS_PYENV` environment variable
+2. Point the `CUVSLAM_TOOLS_PYENV` CMake variable at it, `-DCUVSLAM_TOOLS_PYENV=$PWD/examples/.venv`
    (defaults to `.venv` in repository root).
 3. Update `build_release.sh` and set `USE_RERUN` to `ON`
 4. Run any tool from tools folder

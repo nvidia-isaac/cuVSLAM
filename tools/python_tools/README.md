@@ -15,26 +15,23 @@ It provides command-line tools for:
 
 ## Install
 
-`cuvslam-tools` needs Python 3.12 to 3.14, which [uv](https://docs.astral.sh/uv/getting-started/installation/)
-provides even where the system Python is older, such as on Ubuntu 22.04 and Jetson Orin (JetPack 6). From the
-repository root:
+`cuvslam-tools` needs Python 3.12 to 3.14, as declared in `pyproject.toml`. From `tools/python_tools`, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+creates `.venv` with such a Python, downloading one where the system has none (Ubuntu 22.04, Jetson Orin with
+JetPack 6), and installs exactly the dependencies locked in `uv.lock` plus the package itself, editable:
 
 ```bash
 cd tools/python_tools
-uv venv --seed --python '>=3.12,<3.15' .env
-source .env/bin/activate
-uv pip install --require-hashes -r requirements.txt
-uv pip install --no-deps --no-build-isolation -e .
+uv sync --extra pdf        # --extra pdf: PDF report support
+source .venv/bin/activate
 ```
 
-`requirements.txt` is the hashed lock of the dependencies, PDF report support included, compiled from
-`pyproject.toml` and `requirements-build.in`; its header shows the command that regenerates it. To use different
-versions of the dependencies, install with `uv pip install -e ".[pdf]"` instead, which takes the minimum versions in
-`pyproject.toml`.
+A plain `uv sync` makes the environment match `uv.lock` exactly, which removes the separately installed `cuvslam`
+binding (see below); rerun it as `uv sync --inexact`. `create_env.sh` does the same into `.env` in the current
+folder.
 
 `cuvslam_tracker`, `cuvslam_reporter`, `cuvslam_vpr_reporter`, `cuvslam_vpr_vocabulary`, and `cuvslam_validator` require the `cuvslam` Python binding in the same environment. Dataset preparation, ROS bag conversion, and undistortion should stay usable without importing `cuvslam` when their workflows do not need it.
 
-For offline map repair, install the optional client dependencies with `uv pip install -e ".[map-repair]"`.
+For offline map repair, add the optional client dependencies with `uv sync --inexact --extra map-repair`.
 The NeMo server uses a separate environment because its NumPy requirement differs from this package's pin.
 See the [offline map repair guide](cuvslam_tools/offline_map_repair/README.md) for installation and the full workflow.
 

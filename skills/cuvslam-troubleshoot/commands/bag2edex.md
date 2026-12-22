@@ -18,10 +18,8 @@ Or manually (cuvslam-tools needs Python 3.12 to 3.14, which uv provides even on 
 
 ```bash
 cd tools/python_tools
-uv venv --seed --python '>=3.12,<3.15' .env
-source .env/bin/activate
-uv pip install --require-hashes -r requirements.txt
-uv pip install --no-deps --no-build-isolation -e .
+uv sync --inexact
+source .venv/bin/activate
 ```
 
 ---

@@ -13,28 +13,26 @@ Alternatively, you can [build cuVSLAM from source](../README.md#build-cuvslam) a
 
 #### Using Venv
 
-The examples need Python 3.12 to 3.14, which [uv](https://docs.astral.sh/uv/getting-started/installation/) provides
-even where the system Python is older, such as on Ubuntu 22.04 and Jetson Orin (JetPack 6). Create a virtual
-environment, then install the `cp312-abi3` PyCuVSLAM wheel into it:
+The examples need Python 3.12 to 3.14, as declared in `pyproject.toml`. From this folder, [uv](https://docs.astral.sh/uv/getting-started/installation/) creates `.venv`
+with such a Python, downloading one where the system has none (Ubuntu 22.04, Jetson Orin with JetPack 6), and installs
+exactly the dependencies locked in `uv.lock`:
 
 ```bash
-uv venv --seed --python '>=3.12,<3.15' .venv
+uv sync
 source .venv/bin/activate
 ```
+
+Then install the `cp312-abi3` PyCuVSLAM wheel with `uv pip install <wheel>`. A plain `uv sync` makes the environment
+match `uv.lock` exactly, which removes the wheel; rerun it as `uv sync --inexact`.
 
 #### Using Docker
 
 See the [Docker README](../docker/README.md) for building and running PyCuVSLAM in a Docker container with RealSense camera support.
 
-### Install Example Dependencies
+### Camera SDK Python wrappers
 
-```bash
-uv pip install --require-hashes -r requirements.txt
-```
-
-`requirements.txt` is a hashed lock compiled from `requirements.in`, which holds the minimum versions; the lock's header
-shows the command that regenerates it. If you install an additional camera SDK Python wrapper, make sure it is
-compatible with the locked NumPy 2.x and does not downgrade NumPy. For ZED examples, see
+If you install an additional camera SDK Python wrapper, make sure it is compatible with the locked NumPy 2.x and does
+not downgrade NumPy; `uv sync --inexact` restores the locked versions. For ZED examples, see
 [ZED SDK Installation](zed/README.md#zed-sdk-installation).
 
 ## Examples and Guides

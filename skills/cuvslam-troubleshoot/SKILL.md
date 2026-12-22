@@ -53,9 +53,10 @@ cmake -S . -B build && cmake --build build --parallel $(nproc)
 Pre-built wheels: https://github.com/nvidia-isaac/cuVSLAM/releases/latest
 
 - Python 3.10 (`cp310`), 3.11 (`cp311`) and 3.12+ (`cp312-abi3`) on every target below.
-- `examples/requirements.txt` and `cuvslam-tools` need Python 3.12 to 3.14 (Pillow 13, current NumPy and SciPy). On
-  Ubuntu 22.04 / Jetson Orin, a "no matching distribution" error for a locked package means the system Python 3.10; use
-  `uv venv --seed --python '>=3.12,<3.15'` and the `cp312-abi3` wheel.
+- The examples and `cuvslam-tools` need Python 3.12 to 3.14 (Pillow 13, current NumPy and SciPy), declared in their
+  `pyproject.toml`. `uv sync` in `examples/` or `tools/python_tools/` provides such a Python, also on Ubuntu 22.04 /
+  Jetson Orin, and installs the locked dependencies; use the `cp312-abi3` wheel there. A plain `uv sync` removes a
+  separately installed wheel; `uv sync --inexact` keeps it.
 - x86_64: Ubuntu 22.04 or newer, `cu12` and `cu13`.
 - Jetson Orin: Ubuntu 22.04 / `cu12` only.
 - Jetson Thor: Ubuntu 24.04 / `cu13` only.

@@ -34,6 +34,9 @@ map-repair = [
     "mcp>=1.29.1,<2",
 ]
 
+[tool.uv]
+exclude-newer = "1 day"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["cuvslam_tools*"]

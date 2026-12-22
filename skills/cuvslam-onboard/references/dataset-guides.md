@@ -226,17 +226,15 @@ Minimal stereo example:
 **bag2edex** (offline, frame-by-frame):
 ```bash
 cd tools/ros/bag2edex
-uv venv --seed --python '>=3.12,<3.15' .venv && source .venv/bin/activate   # needs Python 3.12 to 3.14
-uv pip install --require-hashes -r requirements.txt
-python3 bag_to_edex.py <rosbag_path> <output_edex_path>
+uv sync   # Python 3.12 to 3.14 and the locked dependencies, in .venv
+uv run bag_to_edex.py <rosbag_path> <output_edex_path>
 ```
 
 **edex2bag** (reverse):
 ```bash
 cd tools/ros/edex2bag
-uv venv --seed --python '>=3.12,<3.15' .venv && source .venv/bin/activate   # needs Python 3.12 to 3.14
-uv pip install --require-hashes -r requirements.txt
-python3 edex_to_bag.py <edex_path> <rosbag_path>
+uv sync   # Python 3.12 to 3.14 and the locked dependencies, in .venv
+uv run edex_to_bag.py <edex_path> <rosbag_path>
 ```
 
 **Isaac ROS extract_edex** (preferred for NVIDIA robot datasets):

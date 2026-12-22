@@ -25,7 +25,7 @@ path to that environment's Python executable.
 For offline map repair tests, install the optional client dependencies and run:
 
 ```bash
-pip install -e ".[map-repair]"
+uv sync --inexact --extra map-repair
 python -m unittest cuvslam_tools.tests.test_offline_map_repair -v
 ```
 
