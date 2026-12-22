@@ -242,7 +242,7 @@ To install:
 
    ```bash
    git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM
-   uv pip install -r examples/requirements.txt
+   uv pip install --require-hashes -r examples/requirements.txt
    ```
 
 Install only one of `cuvslam-cu12` and `cuvslam-cu13` in an environment: both provide the `cuvslam` module, and

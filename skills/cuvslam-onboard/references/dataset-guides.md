@@ -227,7 +227,7 @@ Minimal stereo example:
 ```bash
 cd tools/ros/bag2edex
 uv venv --seed --python '>=3.12,<3.15' .venv && source .venv/bin/activate   # needs Python 3.12 to 3.14
-uv pip install -r requirements.txt
+uv pip install --require-hashes -r requirements.txt
 python3 bag_to_edex.py <rosbag_path> <output_edex_path>
 ```
 
@@ -235,7 +235,7 @@ python3 bag_to_edex.py <rosbag_path> <output_edex_path>
 ```bash
 cd tools/ros/edex2bag
 uv venv --seed --python '>=3.12,<3.15' .venv && source .venv/bin/activate   # needs Python 3.12 to 3.14
-uv pip install -r requirements.txt
+uv pip install --require-hashes -r requirements.txt
 python3 edex_to_bag.py <edex_path> <rosbag_path>
 ```
 
