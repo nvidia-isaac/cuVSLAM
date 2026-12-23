@@ -306,7 +306,8 @@ prepare_coda \
 The prepared root is `/path/to/datasets/converted/coda`. It contains `dataset_metadata.json` and
 `coda-vio_slam.cfg`, plus `coda-vio_gt.cfg`, `coda-slam_gt.cfg`, and `coda-vio_slam_gt.cfg` covering the sequences
 that shipped poses. Every sequence contains `stereo.edex`, left images under `00/`, right images under `01/`, and
-`gt.txt` when the archive carried poses.
+`gt.txt` when the archive carried poses, plus `gt_global.txt`, in the map frame all sequences share, when those were
+`poses/dense_global`.
 
 Archives are read member by member instead of being extracted, because one sequence unpacks to tens of gigabytes and
 only the rectified stereo pair, the calibration, and the poses are used. Images come from `2d_rect/cam0` and
