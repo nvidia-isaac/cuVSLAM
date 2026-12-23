@@ -1,5 +1,6 @@
-# Python environment of bag_to_edex.py: `uv sync` here installs exactly uv.lock into .venv. Lowest versions without
-# known vulnerabilities; rosbags stays on the API bag_to_edex.py uses.
+# Python environment of bag_to_edex.py: `uv sync` here installs exactly uv.lock into .venv. Minimum versions;
+# rosbags stays on the API bag_to_edex.py uses.
+# uv.lock is generated: after editing this file, run `uv lock` here (`uv lock --upgrade` for newer versions).
 [project]
 name = "bag2edex"
 version = "0"
@@ -12,4 +13,4 @@ dependencies = [
 
 [tool.uv]
 package = false
-exclude-newer = "1 day"
+exclude-newer = "3 days"

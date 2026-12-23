@@ -1,6 +1,7 @@
-# Python environment of the examples: `uv sync` here installs exactly uv.lock into .venv. Lowest versions without
-# known vulnerabilities, and compatible-release ranges where the examples depend on an API that changes between
+# Python environment of the examples: `uv sync` here installs exactly uv.lock into .venv. Minimum versions, and
+# compatible-release ranges where the examples depend on an API that changes between
 # releases. The cuvslam wheel is installed separately, see README.md.
+# uv.lock is generated: after editing this file, run `uv lock` here (`uv lock --upgrade` for newer versions).
 [project]
 name = "cuvslam-examples"
 version = "0"
@@ -16,4 +17,4 @@ dependencies = [
 
 [tool.uv]
 package = false
-exclude-newer = "1 day"
+exclude-newer = "3 days"

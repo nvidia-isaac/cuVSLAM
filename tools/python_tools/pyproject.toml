@@ -34,8 +34,9 @@ map-repair = [
     "mcp>=1.29.1,<2",
 ]
 
+# uv.lock is generated: after editing this file, run `uv lock` here (`uv lock --upgrade` for newer versions).
 [tool.uv]
-exclude-newer = "1 day"
+exclude-newer = "3 days"
 
 [tool.setuptools.packages.find]
 where = ["."]
