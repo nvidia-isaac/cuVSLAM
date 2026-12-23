@@ -46,6 +46,14 @@ jobs:
             cuvslam-ci:local \
             bash -c 'git config --global --add safe.directory /cuvslam && pre-commit run --from-ref "origin/$GITHUB_BASE_REF" --to-ref HEAD'
 
+      - name: Audit Python locks
+        run: |
+          docker run --rm \
+            -v "$(pwd):/cuvslam:ro" \
+            -w /cuvslam \
+            cuvslam-ci:local \
+            bash -c 'git config --global --add safe.directory /cuvslam && python3 scripts/audit_python_locks.py'
+
       - name: Enforce ruleset/CODEOWNERS isolation
         run: |
           docker run --rm \

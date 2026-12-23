@@ -38,6 +38,7 @@ RUN --mount=type=secret,id=aws_cli_public_key \
 
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-RUN pip install --no-cache-dir pip==26.1.2 && pip install --no-cache-dir pre-commit==4.6.0
+RUN pip install --no-cache-dir pip==26.1.2 \
+    && pip install --no-cache-dir pre-commit==4.6.0 uv==0.13.7 pip-audit==2.10.1
 
 WORKDIR /cuvslam
