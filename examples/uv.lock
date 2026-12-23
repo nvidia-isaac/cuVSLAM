@@ -34,7 +34,7 @@ requires-dist = [
     { name = "opencv-python", specifier = "~=4.11" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "rerun-sdk", specifier = "~=0.33.1" },
+    { name = "rerun-sdk", specifier = "~=0.46.0" },
     { name = "scipy", specifier = ">=1.15.3" },
 ]
 
@@ -275,7 +275,7 @@ wheels = [
 
 [[package]]
 name = "rerun-sdk"
-version = "0.33.1"
+version = "0.46.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -286,10 +286,10 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/16/07/380198590b194f1c17052d672865aa4a56e606eae47665f66edfb391999d/rerun_sdk-0.33.1-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:c0115b710289022587bd2e9ecb715f98d1e87dd7d8ac48e053324131d4addc89", size = 125706253, upload-time = "2026-06-22T09:04:18.974Z" },
-    { url = "https://files.pythonhosted.org/packages/f8/eb/6741bbf6868175ab126aff58d372066241c6cd2fc1c4f82ed64069728e73/rerun_sdk-0.33.1-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:14451d31bc7bd0f7c6bcc9c1213ed679ab81b65ecd8b36eae99f738219897dc5", size = 135278374, upload-time = "2026-06-22T09:04:26.768Z" },
-    { url = "https://files.pythonhosted.org/packages/04/28/fd3b832652900fe3415739e7411c8af8af4c44e9e1a9d55d79e37f7f9094/rerun_sdk-0.33.1-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:0f87da7a270614074aca37846350f9e257f65081345474748f578c7da64fdeba", size = 139565470, upload-time = "2026-06-22T09:04:34.941Z" },
-    { url = "https://files.pythonhosted.org/packages/19/41/339920f5a6734054c07bcae543365a7ef3368ceee3eb67906e2e38bd1d67/rerun_sdk-0.33.1-cp310-abi3-win_amd64.whl", hash = "sha256:b2c2af67f3c2a85b282669d97b52596593fcfdd19bf57c423f18827c837a6e49", size = 120411717, upload-time = "2026-06-22T09:04:42.643Z" },
+    { url = "https://files.pythonhosted.org/packages/a3/7a/2a06f323734284f7178830c2d7336ab08daabf3057e8bbe4d07bbd55b53f/rerun_sdk-0.46.1-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:caa4f72fff94175d7e341c0e736d080f21390a08e874b5fa7aa67b0e74c628bf", size = 167068038, upload-time = "2026-12-11T15:53:38.033Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/fc/4b763936e829698f44e59de73eb746245784ccdcbdf84bad2588ce3ca9aa/rerun_sdk-0.46.1-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:44e6ac44c51d938faf106c7c7b08f4245e523801d8c635310643a08453e5664b", size = 181329400, upload-time = "2026-12-11T15:53:46.541Z" },
+    { url = "https://files.pythonhosted.org/packages/45/a1/c0fcc3e716a772c7569acc8ac73447524c6ae2cb5b69a594001294d3a7fe/rerun_sdk-0.46.1-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:37204db80129e99534648adb9893e3231008b9b1187fbd4673f081b05a0b3eec", size = 185698714, upload-time = "2026-12-11T15:53:54.775Z" },
+    { url = "https://files.pythonhosted.org/packages/56/49/38eee5bec8ebd41a81c805a4426940edb33891aa03f7f334b450998e0924/rerun_sdk-0.46.1-cp310-abi3-win_amd64.whl", hash = "sha256:83b4c420b69cae811ec8a28fc8897cc00e25738489786dfa24eeb9edb4470e7f", size = 161598968, upload-time = "2026-12-11T15:54:01.366Z" },
 ]
 
 [[package]]

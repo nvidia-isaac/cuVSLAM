@@ -536,7 +536,7 @@ requires-dist = [
     { name = "pydantic" },
     { name = "pytransform3d", specifier = ">=3.8.0" },
     { name = "pyyaml" },
-    { name = "rerun-sdk" },
+    { name = "rerun-sdk", specifier = ">=0.23" },
     { name = "rosbags", specifier = ">=0.11.0" },
     { name = "scipy", specifier = ">=1.15.3" },
     { name = "weasyprint", marker = "extra == 'pdf'", specifier = ">=70.0" },
