@@ -145,50 +145,11 @@ All commands (`rosbag_extract_edex`, `rosbag_extract_images`, `rosbag_extract_vi
 
 **`AssertionError: Failed to parse <type>`** — set `ros_distribution: jazzy` (or the correct distro) in the config. The `rosbags` library uses distro-specific type stores to parse message definitions.
 
-If setting the correct `ros_distribution` does not fix it, the bag may have been recorded with a Jazzy rosbag2 recorder that leaves `type_description_hash` blank in the SQLite schema (all types in the `message_definitions` table have an empty `type_description_hash` and some have an empty `encoding`). rosbags 0.11.x unconditionally asserts the stored hash matches the computed one, so blank hashes always fail. Workaround — patch the installed rosbags in the venv:
-
-```python
-# Run once after activating the venv:
-import pathlib, sys
-
-candidates = [p for p in pathlib.Path(sys.prefix).rglob('storage_sqlite3.py')
-              if 'rosbags' in str(p)]
-assert candidates, 'rosbags not found in venv'
-p = candidates[0]
-text = p.read_text()
-
-# 1. Skip types with empty encoding
-text = text.replace(
-    "            for typ in msgtypes:\n"
-    "                assert typ['encoding'] == 'ros2msg'\n",
-    "            for typ in msgtypes:\n"
-    "                if not typ['encoding']:\n"
-    "                    continue\n"
-    "                assert typ['encoding'] == 'ros2msg'\n",
-)
-# 2. Skip hash check when digest is empty
-text = text.replace(
-    "                assert typ['digest'] == store.hash_rihs01(\n"
-    "                    typ['name'],\n"
-    "                ), f'Failed to parse {typ[\"name\"]}'\n",
-    "                if typ['digest']:\n"
-    "                    assert typ['digest'] == store.hash_rihs01(\n"
-    "                        typ['name'],\n"
-    "                    ), f'Failed to parse {typ[\"name\"]}'\n",
-)
-# 3. Guard get_msgdef against empty encoding
-text = text.replace(
-    "            if msgtype := next((x for x in msgtypes if x['name'] == name), None):\n"
-    "                return MessageDefinition(fmtmap[msgtype['encoding']], msgtype['msgdef'])\n",
-    "            if msgtype := next((x for x in msgtypes if x['name'] == name), None):\n"
-    "                if not msgtype['encoding']:\n"
-    "                    return MessageDefinition(MessageDefinitionFormat.NONE, '')\n"
-    "                return MessageDefinition(fmtmap[msgtype['encoding']], msgtype['msgdef'])\n",
-)
-
-p.write_text(text)
-print('patched', p)
-```
+If the error persists, inspect the bag's `message_definitions` metadata for missing encodings or
+`type_description_hash` values. Keep the original bag and dependency installation unchanged. Reproduce in a
+separate virtual environment with a compatible, pinned `rosbags` release, or re-export the bag with its matching
+ROS distribution so the definitions and hashes are complete. Retain the failing type and dependency version in
+the diagnosis. Do not edit installed `storage_sqlite3.py` or bypass message-definition integrity checks.
 
 **`KeyError: "Unknown frame 'camera_imu_optical_frame'"`** — the `frame_id` in the bag's IMU messages does not exist in the `/tf_static` tree. This happens when the bag was recorded without a combined IMU frame (e.g. RealSense bags that publish separate gyro/accel frames). Always run `inspect_rosbag.py --vio` on the bag first to see which frames are in `/tf_static`, then set `imu_frame` explicitly in the config to the matching optical frame (e.g. `imu_frame: camera_gyro_optical_frame` for a RealSense D455).
 

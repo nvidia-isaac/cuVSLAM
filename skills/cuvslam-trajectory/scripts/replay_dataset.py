@@ -14,7 +14,14 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
-"""Detect and replay EuRoC, KITTI, EDEX, or ROS bag data through cuVSLAM."""
+"""Inspect or replay a recorded dataset and validate the exported trajectory.
+
+Usage: python3 replay_dataset.py DATASET [--repo PATH] [--inspect]
+Arguments: --output, --output-format, --mode, and format-specific routing flags;
+    run --help for accepted values.
+Output: JSON replay plan, progress, and validation results; TUM/KITTI poses on replay.
+Exit codes: 0 success, 1 handled replay/validation failure, 2 invalid CLI arguments.
+"""
 
 from __future__ import annotations
 
