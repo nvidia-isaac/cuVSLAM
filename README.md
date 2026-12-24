@@ -212,17 +212,30 @@ the engine), not included in the wheels. The rest of cuVSLAM runs without it. In
 
 Official wheels include cuNLS support for `Multisensor` mode; no separate cuNLS installation is required.
 
-To install (virtual environment is recommended):
+To install with the [examples](examples/README.md):
 
-1. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest).
-2. Download the wheel matching the table above and your Python version. On Jetson, also match the device family:
-   Orin uses `cu12`; Thor uses `cu13`.
-3. Install with pip:
+1. Go to the [latest release](https://github.com/nvidia-isaac/cuVSLAM/releases/latest) and download the `cp312-abi3`
+   wheel matching the table above. Pick `cu12` or `cu13` for your CUDA Toolkit; on Jetson, Orin uses `cu12` and Thor
+   uses `cu13`.
+2. Create the example environment with [uv](https://docs.astral.sh/uv/getting-started/installation/) and install the
+   wheel into it, by its full path or from the folder you downloaded it to:
 
-```bash
-pip install cuvslam_cu12-*.whl                         # with a system CUDA Toolkit
-pip install "./cuvslam_cu12-<version>-<tags>.whl[cuda]" # with CUDA Toolkit wheels from PyPI
-```
+   ```bash
+   git clone https://github.com/nvidia-isaac/cuVSLAM.git && cd cuVSLAM/examples
+   uv sync                    # .venv with the locked example dependencies
+   source .venv/bin/activate
+   uv pip install /path/to/cuvslam_cu12-<version>-cp312-abi3-<platform>.whl          # with a system CUDA Toolkit
+   uv pip install "/path/to/cuvslam_cu12-<version>-cp312-abi3-<platform>.whl[cuda]"  # with CUDA Toolkit wheels from PyPI
+   ```
+
+   The examples need Python 3.12 to 3.14: the last Pillow release for Python 3.10 has unfixed vulnerabilities, and
+   current NumPy and SciPy releases need 3.12. `uv sync` takes an installed Python from that range, as declared in
+   `examples/pyproject.toml`, and downloads one where there is none, as on Ubuntu 22.04 and so JetPack 6 on Jetson Orin.
+   It also makes the environment match `examples/uv.lock` exactly, which removes the wheel: rerun it as
+   `uv sync --inexact`.
+
+To use only the `cuvslam` module, install the wheel matching your Python into any virtual environment, for example
+the `cp310` wheel next to ROS 2 Humble on the system Python 3.10: `python3 -m venv .venv`, then `pip install` the wheel.
 
 Install only one of `cuvslam-cu12` and `cuvslam-cu13` in an environment: both provide the `cuvslam` module, and
 `import cuvslam` warns if more than one cuVSLAM package is installed.
@@ -275,7 +288,7 @@ For Python usage, [pre-built wheels](#install-from-wheels) are the recommended a
 * `apt update && apt install g++ cmake git git-lfs python3-dev python3-venv`
     * git + git-lfs to clone this repository
     * CMake 3.19+, gcc
-    * Python 3.10+ (for python bindings, examples and some tools)
+    * Python 3.10+ for the Python bindings; 3.12 to 3.14 for the examples and tools
 
 ### Build on local x86
 
@@ -365,13 +378,12 @@ nvidia-smi --query-gpu=compute_cap --format=csv,noheader   # e.g. 8.7 -> use 87
 
 ### Enable rerun visualizer for C++ code
 
-1. Create virtual environment and install rerun SDK:
+1. Create the example environment, which holds the rerun SDK, with
+   [uv](https://docs.astral.sh/uv/getting-started/installation/):
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install rerun-sdk==0.46.0
+   cd examples && uv sync && cd ..
    ```
-2. Specify virtual env with `CUVSLAM_TOOLS_PYENV` environment variable
+2. Point the `CUVSLAM_TOOLS_PYENV` CMake variable at it, `-DCUVSLAM_TOOLS_PYENV=$PWD/examples/.venv`
    (defaults to `.venv` in repository root).
 3. Update `build_release.sh` and set `USE_RERUN` to `ON`
 4. Run any tool from tools folder
@@ -390,7 +402,8 @@ RERUN=1 ctest --output-on-failure
 
 **A**: Pre-built wheels cover Python 3.10 (`cp310`), 3.11 (`cp311`) and 3.12 or later (`cp312-abi3`) on x86_64 with
 Ubuntu 22.04 or newer, on Jetson Orin (`cu12`) and on Jetson Thor (`cu13`); see the
-[wheel table](#install-from-wheels). When built from source, PyCuVSLAM supports Python 3.10 and later.
+[wheel table](#install-from-wheels). When built from source, PyCuVSLAM supports Python 3.10 and later. The examples
+and tools need Python 3.12 to 3.14; see the uv setup under [Install from Wheels](#install-from-wheels).
 
 
 # Troubleshooting

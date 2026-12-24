@@ -16,9 +16,9 @@ Refer to the [Installation Guide](../README.md#prerequisites) for detailed envir
 
 ## ZED SDK Installation
 
-ZED SDK `5.4.0` is recommended for the Python examples in this repository. The shared
-[`examples/requirements.txt`](../requirements.txt) pins `numpy==2.2.4`; the `pyzed` wheel shipped with ZED SDK `5.4`
-supports NumPy 2.x. Some older `pyzed` wheels, such as the one shipped with ZED SDK `4.1`, require `numpy<2.0`, which
+ZED SDK `5.4.0` is recommended for the Python examples in this repository. The shared example
+environment ([`examples/uv.lock`](../uv.lock)) locks NumPy 2.x; the `pyzed` wheel shipped with ZED SDK `5.4` supports
+NumPy 2.x. Some older `pyzed` wheels, such as the one shipped with ZED SDK `4.1`, require `numpy<2.0`, which
 conflicts with the shared example requirements and can break SciPy/Rerun imports.
 
 ### ZED C++ SDK and tools
@@ -47,14 +47,14 @@ This avoids having potentially incompatible versions of `cython` and `numpy` ins
 
 Run `get_python_api.py` from the `/usr/local/zed` folder inside your
 [Virtual environment](../README.md#using-venv). It will download pyzed*.whl and
-install it with `pip` for your active environment only.
+install it with `pip` for your active environment only, so add pip to the environment first.
 
 ```
-pip install requests==2.32.5
+uv pip install pip requests==2.32.5
 python3 /usr/local/zed/get_python_api.py
-pip install -r ../requirements.txt
-pip check
+uv sync --inexact
+uv pip check
 ```
 
-Reinstalling `../requirements.txt` after `pyzed` keeps the shared example versions pinned, and `pip check` verifies that
-the installed ZED Python API is compatible with those versions.
+`uv sync --inexact` after `pyzed` restores the locked example versions, and `uv pip check` verifies that the installed
+ZED Python API is compatible with those versions.

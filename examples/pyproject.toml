@@ -1,0 +1,20 @@
+# Python environment of the examples: `uv sync` here installs exactly uv.lock into .venv. Minimum versions, and
+# compatible-release ranges where the examples depend on an API that changes between
+# releases. The cuvslam wheel is installed separately, see README.md.
+# uv.lock is generated: after editing this file, run `uv lock` here (`uv lock --upgrade` for newer versions).
+[project]
+name = "cuvslam-examples"
+version = "0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "numpy>=2.2.6",
+    "opencv-python~=4.11",
+    "pillow>=13.0.0",
+    "pyyaml>=6.0.2",
+    "rerun-sdk~=0.46.0",
+    "scipy>=1.15.3",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "3 days"

@@ -11,16 +11,15 @@ Uses the `cuvslam-tools` Python package (`tools/python_tools/`). Supports all RO
 ```bash
 cd tools/python_tools
 ./create_env.sh
-source .venv/bin/activate
+source .env/bin/activate
 ```
 
-Or manually:
+Or manually (cuvslam-tools needs Python 3.12 to 3.14, which uv provides even on Ubuntu 22.04):
 
 ```bash
 cd tools/python_tools
-python3 -m venv .venv
+uv sync --inexact
 source .venv/bin/activate
-pip install -e .
 ```
 
 ---

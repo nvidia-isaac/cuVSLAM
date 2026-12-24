@@ -30,17 +30,25 @@ EVAL_STATS="$OUTPUT_DIR/eval/stats"
 mkdir -p "$EVAL_STATS"
 [ "$WRITE_HISTORY" = "true" ] && mkdir -p "$KPI_HISTORY"
 
-echo "=== Installing cuvslam python bindings against $OUTPUT_DIR/build ==="
-CUVSLAM_BUILD_DIR="$OUTPUT_DIR/build" SKBUILD_BUILD_DIR=/tmp/skbuild \
-  pip install /cuvslam/python/
-
-echo "=== Installing cuvslam tools ==="
+# uv takes the Python from requires-python in tools/python_tools/pyproject.toml,
+# downloading one where the image has none (Ubuntu 22.04, JetPack 6), and installs
+# exactly its uv.lock. The bindings are installed afterwards: an exact sync would
+# remove them.
+echo "=== Creating the evaluation environment with cuvslam tools ==="
+EVAL_VENV=/tmp/eval-venv
 (
   python_tools_install_src="$(mktemp -d)"
   trap 'rm -rf "$python_tools_install_src"' EXIT
   cp -a /cuvslam/tools/python_tools/. "$python_tools_install_src/"
-  pip install "${python_tools_install_src}[pdf]"
+  UV_PROJECT_ENVIRONMENT="$EVAL_VENV" uv sync -q --locked --no-editable --extra pdf \
+    --project "$python_tools_install_src"
 )
+export VIRTUAL_ENV="$EVAL_VENV"
+export PATH="$EVAL_VENV/bin:$PATH"
+
+echo "=== Installing cuvslam python bindings against $OUTPUT_DIR/build ==="
+CUVSLAM_BUILD_DIR="$OUTPUT_DIR/build" SKBUILD_BUILD_DIR=/tmp/skbuild \
+  uv pip install /cuvslam/python/
 
 # Evaluation records come from the dataset registry, not a local array. The
 # registry is standard library only, so PYTHONPATH is enough here; this runs

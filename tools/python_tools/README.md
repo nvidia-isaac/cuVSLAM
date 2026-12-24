@@ -15,25 +15,23 @@ It provides command-line tools for:
 
 ## Install
 
-From the repository root:
+`cuvslam-tools` needs Python 3.12 to 3.14, as declared in `pyproject.toml`. From `tools/python_tools`, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+creates `.venv` with such a Python, downloading one where the system has none (Ubuntu 22.04, Jetson Orin with
+JetPack 6), and installs exactly the dependencies locked in `uv.lock` plus the package itself, editable:
 
 ```bash
 cd tools/python_tools
-python3 -m venv .env
-source .env/bin/activate
-pip install --upgrade pip
-pip install -e .
+uv sync --extra pdf        # --extra pdf: PDF report support
+source .venv/bin/activate
 ```
 
-With PDF report support:
-
-```bash
-pip install -e ".[pdf]"
-```
+A plain `uv sync` makes the environment match `uv.lock` exactly, which removes the separately installed `cuvslam`
+binding (see below); rerun it as `uv sync --inexact`. `create_env.sh` does the same into `.env` in the current
+folder.
 
 `cuvslam_tracker`, `cuvslam_reporter`, `cuvslam_vpr_reporter`, `cuvslam_vpr_vocabulary`, and `cuvslam_validator` require the `cuvslam` Python binding in the same environment. Dataset preparation, ROS bag conversion, and undistortion should stay usable without importing `cuvslam` when their workflows do not need it.
 
-For offline map repair, install the optional client dependencies with `pip install -e ".[map-repair]"`.
+For offline map repair, add the optional client dependencies with `uv sync --inexact --extra map-repair`.
 The NeMo server uses a separate environment because its NumPy requirement differs from this package's pin.
 See the [offline map repair guide](cuvslam_tools/offline_map_repair/README.md) for installation and the full workflow.
 
@@ -42,7 +40,7 @@ See the [offline map repair guide](cuvslam_tools/offline_map_repair/README.md) f
 If you have a released wheel that matches your platform, Python version, and CUDA version, install it into the same environment:
 
 ```bash
-pip install /path/to/cuvslam_cu*.whl
+uv pip install /path/to/cuvslam_cu*.whl
 ```
 
 When installing from this source tree, build cuVSLAM first, then install the binding from `python`. From `tools/python_tools`:
@@ -53,7 +51,7 @@ mkdir -p ../build
 ./build_release.sh
 
 cd tools/python_tools
-CUVSLAM_BUILD_DIR=/path/to/build/folder pip install ../../python/
+CUVSLAM_BUILD_DIR=/path/to/build/folder uv pip install ../../python/
 ```
 
 `CUVSLAM_BUILD_DIR` must be an absolute path to the cuVSLAM build directory and must contain:

@@ -8,7 +8,7 @@ all required dependencies.
 
 For Python replay with the shared example dependencies, use ZED SDK `5.4.0` as recommended in the parent ZED README.
 Some older `pyzed` wheels, such as the one shipped with ZED SDK `4.1`, require `numpy<2.0` and are not compatible with
-the current `examples/requirements.txt` NumPy pin.
+the NumPy 2.x locked in `examples/uv.lock`.
 
 - **record_from_zed** - CLI tool for capturing VGA 100fps stereo images from a ZED 1 camera using GPU-accelerated H.265
   lossy compression. It produces approximately 1GB files every 15 minutes and is suitable for long recordings (>1 hour)

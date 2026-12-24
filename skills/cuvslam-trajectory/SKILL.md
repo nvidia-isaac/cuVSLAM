@@ -73,6 +73,7 @@ python3 <skill-dir>/scripts/replay_dataset.py --help
    environment. Otherwise use the released-wheel bootstrap instead of starting a source build:
 
    ```bash
+   # Needs uv, which installs the locked cuvslam-tools on a Python 3.12+, downloading one if needed.
    python3 <skill-dir>/scripts/bootstrap_runtime.py --repo <cuvslam-repo>
    # Default: TUM trajectory.txt in the dataset directory, or beside a dataset file.
    <cuvslam-repo>/.venv-trajectory/bin/python \

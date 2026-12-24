@@ -32,6 +32,18 @@ RUN apt-get update \
 # Upgrade pip
 RUN pip3 install --upgrade pip
 
+# The example environment, shared with pyrealsense2 and PyCuVSLAM: uv takes the Python from examples/pyproject.toml
+# (downloading one where the system has none in range) and installs exactly examples/uv.lock. --seed keeps pip usable.
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python
+COPY examples/pyproject.toml examples/uv.lock /tmp/examples/
+RUN pip3 install uv==0.13.7 \
+    && cd /tmp/examples \
+    && uv venv --seed /opt/venv \
+    && UV_PROJECT_ENVIRONMENT=/opt/venv uv sync --locked --inexact \
+    && rm -rf /tmp/examples
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
 # Clone and build librealsense (v2.57.6 tag for Ubuntu 22.04)
 RUN git clone --branch v2.57.6 --depth 1 https://github.com/realsenseai/librealsense.git /opt/librealsense \
     && cd /opt/librealsense \
@@ -61,8 +73,7 @@ RUN /tmp/install_tensorrt.sh && rm /tmp/install_tensorrt.sh
 COPY . /tmp/cuvslam_src
 RUN cmake -DCMAKE_BUILD_TYPE=Release -S /tmp/cuvslam_src -B /tmp/cuvslam_build \
     && make -j$(nproc) -C /tmp/cuvslam_build cuvslam anyloc_engine_builder \
-    && CUVSLAM_BUILD_DIR=/tmp/cuvslam_build pip3 install /tmp/cuvslam_src/python/ \
-    && pip3 install -r /tmp/cuvslam_src/examples/requirements.txt \
+    && CUVSLAM_BUILD_DIR=/tmp/cuvslam_build uv pip install /tmp/cuvslam_src/python/ \
     && rm -rf /tmp/cuvslam_src /tmp/cuvslam_build
 
 # Install additional GUI dependencies for rerun-sdk

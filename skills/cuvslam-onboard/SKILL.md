@@ -48,7 +48,7 @@ For a request for instructions only, explain the commands without starting downl
 - Ubuntu 22+ (x86_64 or aarch64/Jetson)
 - CUDA Toolkit 12 or 13 (https://developer.nvidia.com/cuda/toolkit)
 - System packages: `apt update && apt install g++ cmake git git-lfs python3-dev`
-- CMake 3.19+, Python 3.10+
+- CMake 3.19+, Python 3.10+ (3.12 to 3.14 for the examples and `cuvslam-tools`)
 
 ## 2. Install PyCuVSLAM (Quickest Path)
 
@@ -67,11 +67,19 @@ Only these combinations are provided; use a source build for others. Pick the wh
 Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer10`): install it separately or with the
 `tensorrt` extra (not on Jetson Orin). The rest of cuVSLAM runs without it.
 
+The examples need Python 3.12 to 3.14 (`examples/pyproject.toml`). `uv sync` in `examples/` creates `.venv` with such
+a Python, downloading one where the system Python is older, as on Ubuntu 22.04 and Jetson Orin (system Python 3.10),
+and installs exactly `examples/uv.lock`. Then install the `cp312-abi3` wheel:
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install cuvslam_cu12-<version>-<tags>.whl   # or cuvslam_cu13-...
-pip install -r examples/requirements.txt   # rerun-sdk, numpy, etc.
+cd examples && uv sync && source .venv/bin/activate   # rerun-sdk, numpy, etc.
+uv pip install /path/to/cuvslam_cu12-<version>-cp312-abi3-<platform>.whl   # or cuvslam_cu13-...
 ```
+
+A later plain `uv sync` would remove the wheel; use `uv sync --inexact`.
+
+To use only the `cuvslam` module from a system Python 3.10 (for example next to ROS 2 Humble), install the `cp310`
+wheel into a `python3 -m venv` environment instead.
 
 ## 3. Build from Source
 
@@ -152,9 +160,9 @@ cuVSLAM supports these visual tracking modes:
 ### Environment setup (common to all examples)
 
 ```bash
-source .venv/bin/activate    # if using venv
 cd examples
-pip install -r requirements.txt
+uv sync --inexact            # keeps the cuvslam wheel installed in .venv
+source .venv/bin/activate
 ```
 
 ### KITTI (Stereo Odometry) — quickest demo

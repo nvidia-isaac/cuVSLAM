@@ -28,7 +28,9 @@ UI; read what is actually enforced with `gh api repos/<owner>/<repo>/rules/branc
 
 CI scripts (`scripts/`):
 
-- `Dockerfile.ci` - the shared `cuvslam-ci:local` image (git, python3, pre-commit, GPG-verified AWS CLI, jq).
+- `Dockerfile.ci` - the shared `cuvslam-ci:local` image (git, python3, pre-commit, uv, pip-audit, GPG-verified AWS CLI, jq).
+- `audit_python_locks.py` - runs pip-audit on every `uv.lock` in the Lint job; fails on a vulnerability with a fixed
+  release (relock or raise the minimum), only lists one without a fixed release.
 - `datasets_config.sh` - S3 location plus the `dataset_registry` shell shim; dataset names and evaluation records live in `tools/python_tools/cuvslam_tools/dataset_registry.py`.
 - `provision_dataset.sh` - runs `dataset_registry prepare`, tars the directory `prepare()` returned (uncompressed `.tar`), uploads to S3.
 - `stage_eval_datasets.sh` - validates the registry, downloads each eval dataset's `<id>.tar` from S3, streams it into the local cache, and checks the staged reporter config against the registry.

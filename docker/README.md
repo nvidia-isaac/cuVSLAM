@@ -6,8 +6,8 @@ Multi-architecture (aarch64/x86_64) Docker setup for PyCuVSLAM with RealSense ca
 
 | File | Ubuntu | CUDA | Python | librealsense |
 |------|--------|------|--------|--------------|
-| `Dockerfile.realsense-cu12` | 22.04 | 12.6 | 3.10 | v2.57.6 |
-| `Dockerfile.realsense-cu13` | 24.04 | 13.0 | 3.12 | v2.57.6 |
+| `Dockerfile.realsense-cu12` | 22.04 | 12.6 | 3.12 to 3.14, uv-managed, in the `/opt/venv` venv | v2.57.6 |
+| `Dockerfile.realsense-cu13` | 24.04 | 13.0 | 3.12, in the `/opt/venv` venv | v2.57.6 |
 
 ## Quick Start
 
@@ -78,7 +78,7 @@ The script:
 - Builds cuVSLAM from source during `docker build`
 - Installs PyCuVSLAM Python bindings into the image, with the AnyLoc engine builder for
   `cuvslam.build_anyloc_engine()`, which downloads and exports the model it builds the engine from
-- Installs all Python dependencies from requirements.txt
+- Installs the example dependencies from `examples/uv.lock`
 - Ready to run examples immediately after container startup
 
 ## Dependencies Included

@@ -24,16 +24,18 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
-import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 
-def _run(command: list[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, check=True, text=True, capture_output=capture)
+def _run(
+    command: list[str], *, capture: bool = False, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, check=True, text=True, capture_output=capture, env=env)
 
 
 def _cuda_major() -> int:
@@ -87,16 +89,12 @@ def _glibc_tag() -> str:
     return f"manylinux_{match.group(1)}_{match.group(2)}"
 
 
-def _python_tag() -> str:
-    version = sys.version_info
-    if version[:2] == (3, 10):
-        return "cp310"
-    if version >= (3, 12):
-        return "cp312-abi3"
-    raise RuntimeError(
-        f"released wheels do not support Python {version.major}.{version.minor}; "
-        "use Python 3.10 on Ubuntu 22.04 or Python 3.12+ on Ubuntu 24.04"
-    )
+def _min_python(repo: Path) -> tuple[int, int]:
+    pyproject = (repo / "tools" / "python_tools" / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^requires-python = ">=(\d+)\.(\d+)', pyproject, re.MULTILINE)
+    if not match:
+        raise RuntimeError("could not read requires-python from tools/python_tools/pyproject.toml")
+    return int(match.group(1)), int(match.group(2))
 
 
 def _architecture() -> str:
@@ -121,7 +119,8 @@ def _runtime_spec(repo: Path, cuda_major: int | None = None) -> dict[str, Any]:
         "version": version,
         "tag": f"v{version}",
         "cuda_tag": f"cu{cuda_major or _cuda_major()}",
-        "python_tag": _python_tag(),
+        # uv gives the replay venv a Python from tools/python_tools requires-python, 3.12 or newer.
+        "python_tag": "cp312-abi3",
         "platform_tag": _glibc_tag(),
         "architecture": _architecture(),
     }
@@ -176,7 +175,7 @@ def _release_asset(spec: dict[str, Any]) -> tuple[str, str]:
     return name, url
 
 
-def _healthy(python: Path, expected_version: str) -> bool:
+def _healthy(python: Path, expected_version: str, min_python: tuple[int, int]) -> bool:
     if not python.is_file():
         return False
     probe = subprocess.run(
@@ -184,6 +183,8 @@ def _healthy(python: Path, expected_version: str) -> bool:
             str(python),
             "-c",
             (
+                "import sys; "
+                f"assert sys.version_info >= {min_python}, sys.version; "
                 "import cuvslam, cuvslam_tools; "
                 "version = cuvslam.get_version(); "
                 f"assert version[0].split('+', 1)[0] == {expected_version!r}, version; "
@@ -218,9 +219,10 @@ def main() -> int:
     python = venv / "bin" / "python"
     try:
         expected_version = _repo_version(repo)
+        min_python = _min_python(repo)
     except RuntimeError as exc:
         parser.exit(1, f"Runtime selection failed: {exc}\n")
-    if _healthy(python, expected_version):
+    if _healthy(python, expected_version, min_python):
         print(f"Replay runtime is ready: {python}")
         return 0
     if args.check:
@@ -252,16 +254,19 @@ def main() -> int:
         print(json.dumps(plan, indent=2, sort_keys=True))
         return 0
 
+    uv = shutil.which("uv")
+    if uv is None:
+        parser.exit(1, "Runtime installation needs uv: https://docs.astral.sh/uv/getting-started/installation/\n")
+    env = {key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"}
+    env["UV_PROJECT_ENVIRONMENT"] = str(venv)
     try:
-        # Re-running venv is safe and repairs missing launchers after an interrupted
-        # creation. Pip then repairs partial package installations in place.
-        _run([sys.executable, "-m", "venv", str(venv)])
-        _run([str(python), "-m", "pip", "install", "--upgrade", "pip"])
-        _run([str(python), "-m", "pip", "install", "-e", str(repo / "tools" / "python_tools")])
-        _run([str(python), "-m", "pip", "install", "--force-reinstall", wheel_source])
+        # uv installs exactly tools/python_tools/uv.lock, which also holds pyyaml, the wheel's only dependency, and
+        # recreates a venv whose Python is outside requires-python.
+        _run([uv, "sync", "--locked", "--project", str(repo / "tools" / "python_tools")], env=env)
+        _run([uv, "pip", "install", "--python", str(python), "--force-reinstall", "--no-deps", wheel_source])
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Runtime installation failed: {exc}\n")
-    if not _healthy(python, expected_version):
+    if not _healthy(python, expected_version, min_python):
         parser.exit(1, f"Installed runtime failed its import check: {python}\n")
     print(json.dumps(plan, indent=2, sort_keys=True))
     print(f"Replay runtime is ready: {python}")

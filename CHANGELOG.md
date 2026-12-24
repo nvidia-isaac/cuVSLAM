@@ -12,6 +12,23 @@
 - Building the AnyLoc engine from source runs the same script and needs uv instead of a Python 3.10 to 3.12 with the
   venv module. `CUVSLAM_ANYLOC_PYTHON` and `CUVSLAM_DINOV2_CHECKPOINT` are gone: without network access, put the
   downloads into the build tree's `anyloc/`
+- The examples, `cuvslam-tools` and the ROS bag tools (`tools/ros/`) require Python 3.12 to 3.14, so they always get
+  Pillow 13.0.0; the last Pillow release for Python 3.10 has unfixed vulnerabilities (BDSA-2026-37840 to
+  BDSA-2026-38134), and current NumPy and SciPy releases need 3.12. The `cuvslam` wheels, including `cp310`, are
+  unchanged
+- The examples, `cuvslam-tools` and the ROS bag tools are uv projects: `pyproject.toml` declares the supported
+  Python and the minimum dependency versions, and `uv.lock` pins every dependency with its hashes, resolved at least a
+  day after release. `uv sync` creates the environment, with an installed Python from the supported range or one it
+  downloads, as on Ubuntu 22.04 and Jetson Orin (JetPack 6), and installs exactly the lock; their
+  `requirements.txt` files are gone. The evaluation, dataset provisioning, `create_env.sh`, the trajectory skill's
+  bootstrap and both RealSense Docker images install from the locks
+- The AnyLoc model export runs on Python 3.11 or 3.12, which uv downloads when the machine has neither, so it also
+  gets Pillow 13.0.0 and filelock 4.2.7. A work folder's Python 3.10 venv from an earlier run is recreated
+
+### Fixed
+
+- `tools/ros/edex2bag` installs on Python 3.11 and newer: its `lz4`, `zstandard` and `ruamel.yaml` pins had no wheels
+  there
 
 ## [18.0.0] - 2026-11-13
 
