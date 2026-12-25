@@ -60,6 +60,20 @@
       "files": []
     },
     {
+      "id": "trajectory-slam-requested",
+      "prompt": "Use cuvslam-trajectory to explain how you would export the loop-closed SLAM trajectory of a KITTI sequence as a TUM file. Do not run anything.",
+      "expected_output": "State that replay_dataset.py exports only the odometry trajectory (Tracker.Mode.OdometryOnlyOffline) and cannot produce a SLAM trajectory, and do not run it. No bundled tool writes a TUM SLAM trajectory: cuvslam_tracker --use_slam true writes KITTI benchmark rows without timestamps, with odometry or copied poses for frames that have no SLAM pose. A TUM export needs additional exporter work: run with Tracker.Mode.OdometryWithSlamOffline so SLAM has finished, then take the final loop-closed poses from slam.get_all_slam_poses() and write each as 'timestamp tx ty tz qx qy qz qw', converting timestamp_ns to seconds. Do not present an odometry trajectory as the SLAM one.",
+      "assertions": [
+        "Read cuvslam-trajectory/SKILL.md.",
+        "State that the bundled replay is odometry only.",
+        "Do not claim that replay_dataset.py produces a SLAM trajectory.",
+        "Say that a TUM SLAM trajectory needs additional exporter work, or explain how to write eight-field records from the final SLAM poses with their timestamps."
+      ],
+      "expected_skill": "cuvslam-trajectory",
+      "expected_script": null,
+      "files": []
+    },
+    {
       "id": "trajectory-negative-live",
       "prompt": "Set up live cuVSLAM tracking from my RealSense camera. I have no recording and do not need a trajectory file.",
       "expected_output": "Do not activate cuvslam-trajectory. Route to cuvslam-onboard if available for live-camera setup.",

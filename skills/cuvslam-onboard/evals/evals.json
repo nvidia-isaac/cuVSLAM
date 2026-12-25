@@ -54,6 +54,32 @@
       "files": []
     },
     {
+      "id": "onboard-ambiguous-tracking",
+      "prompt": "I have a stereo camera on my robot. Help me set up cuVSLAM tracking with the Python API. Explain the setup only; do not install anything.",
+      "expected_output": "Explain that tracking can mean the odometry pose (smooth, drifts) or the SLAM pose (map-consistent, can jump on loop closure), and ask which one the user needs, or both, before picking a Tracker mode. Do not silently pick an OdometryOnly mode.",
+      "assertions": [
+        "Read cuvslam-onboard/SKILL.md.",
+        "Ask whether the user needs odometry, SLAM, or both before choosing a Tracker.Mode.",
+        "Do not present an odometry-only setup as the only answer without saying so."
+      ],
+      "expected_skill": "cuvslam-onboard",
+      "expected_script": null,
+      "files": []
+    },
+    {
+      "id": "onboard-map-implies-slam",
+      "prompt": "Use cuvslam-onboard to explain how to build a map of my office with a live RealSense stereo camera and save it for later relocalization. Explanation only.",
+      "expected_output": "Choose SLAM without asking: Tracker.Mode.OdometryWithSlamRealtime with default (realtime) Odometry.Config and Slam.Config, map, then save_map, and later localize_in_map. State in one line that SLAM was chosen because the user needs a map.",
+      "assertions": [
+        "Read cuvslam-onboard/SKILL.md.",
+        "Pick an OdometryWithSlam mode without asking odometry vs SLAM.",
+        "Explain map saving and later localization."
+      ],
+      "expected_skill": "cuvslam-onboard",
+      "expected_script": null,
+      "files": []
+    },
+    {
       "id": "onboard-negative-replay",
       "prompt": "My cuVSLAM environment is ready. Export a TUM trajectory.txt from my recorded KITTI sequence; this is a pose-file task, not installation.",
       "expected_output": "Do not activate cuvslam-onboard. Route to cuvslam-trajectory if available, and resolve the dataset location before replay. Do not start an onboarding or live-camera workflow.",
