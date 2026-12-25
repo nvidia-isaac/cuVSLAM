@@ -30,6 +30,7 @@
 #include "common/vector_2t.h"
 #include "common/vector_3t.h"
 #include "edex/edex_types.h"
+#include "launcher/launcher_options.h"
 #include "odometry/multi_visual_odometry_base.h"
 #include "odometry/svo_config.h"
 #include "slam/async_slam/async_slam.h"
@@ -40,7 +41,7 @@ namespace cuvslam::launcher {
 
 class BaseLauncher {
 public:
-  BaseLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings);
+  BaseLauncher(ICameraRig& cameraRig, const Setup& setup);
   virtual ~BaseLauncher() = default;
 
   void SetupSlam();
@@ -87,10 +88,8 @@ public:
 protected:
   virtual void SetupTracker(const odom::Settings& svo_settings, bool use_gpu) = 0;
 
-  virtual bool launch_vo(Isometry3T& delta, Matrix6T& pose_info, const odom::TrackPerFrameSettings& per_frame) = 0;
+  virtual bool launch_vo(Isometry3T& delta, Matrix6T& pose_info) = 0;
   virtual const odom::IVisualOdometry::VOFrameStat& last_vo_stat() = 0;
-
-  void SetPerFrameSettings(const odom::TrackPerFrameSettings& s) { per_frame_settings_ = s; }
 
   static void convertTracksContainer(const Tracks2DFrameMap& mapContainer, Tracks2DVectorsMap& vecPairContainer);
 
@@ -109,8 +108,8 @@ protected:
     size_t nTriangulatedTracks;
   };
   ICameraRig& cameraRig_;
-  odom::Settings svo_settings_;
-  odom::TrackPerFrameSettings per_frame_settings_;
+  const Setup& setup_;                  // owned by the tool; outlives the launcher
+  const odom::Settings& svo_settings_;  // setup_.odometry
   std::chrono::time_point<std::chrono::steady_clock> last_frame_start_;
 
   camera::Rig rig;

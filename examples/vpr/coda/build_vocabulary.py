@@ -21,8 +21,8 @@ from vpr_utils import ENGINE_PATH, VOCABULARY_PATH, image_paths
 
 paths = image_paths(0, '00')
 # Every image counts; sessions that load the vocabulary keep the default limits
-builder = vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=ENGINE_PATH,
-                                                            vocabulary_max_keyframes=len(paths)))
+builder = vslam.VprVocabularyBuilder({'slam.vpr_options.model_path': ENGINE_PATH,
+                                      'slam.vpr_options.max_training_keyframes': len(paths)})
 print(f'Fitting the vocabulary to {len(paths)} images')
 for path in paths:
     builder.add_image(cv2.imread(path, cv2.IMREAD_GRAYSCALE))

@@ -47,7 +47,7 @@ KITTI_07_DIR = os.environ.get("CUVSLAM_KITTI_07_DIR") or os.path.join(
 ANYLOC_ENGINE = os.environ.get("CUVSLAM_ANYLOC_ENGINE", "")
 needs_anyloc = unittest.skipUnless(
     os.path.isfile(ANYLOC_ENGINE), "needs the AnyLoc engine in CUVSLAM_ANYLOC_ENGINE")
-needs_cuda = unittest.skipUnless(vslam.is_cuda_build(), "use_vpr needs use_gpu, which needs a CUDA build")
+needs_cuda = unittest.skipUnless(vslam.is_cuda_build(), "slam.vpr_options.enabled needs slam.use_gpu, which needs a CUDA build")
 PACKAGED_ANYLOC = os.path.join(os.path.dirname(vslam.__file__), "anyloc")
 PACKAGED_BUILDER = os.path.join(PACKAGED_ANYLOC, "anyloc_engine_builder")
 # cuvslam loads the TensorRT of the tensorrt extra by its path, the system's by name
@@ -58,21 +58,28 @@ def make_rig():
     cameras = data.generate_stereo_camera(W, H, BASELINE)
     return vslam.Rig(cameras, [vslam.ImuCalibration()]), cameras
 
-def make_configs(use_vpr):
-    odom_cfg = vslam.Odometry.Config()
-    odom_cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-    odom_cfg.rectified_stereo_camera = True
-    odom_cfg.async_sba = False
-
-    slam_cfg = vslam.Slam.Config()
-    slam_cfg.sync_mode = True
-    # Lets the tests read back the pose graph node a match names.
-    slam_cfg.enable_reading_internals = True
-    slam_cfg.use_vpr = use_vpr
+def make_params(use_vpr):
+    params = {
+        "odometry.odometry_mode": "multicamera",
+        "odometry.sof.rectified_stereo_camera": True,
+        # Lets the tests read back the pose graph node a match names.
+        "slam.enable_reading_internals": True,
+        "slam.vpr_options.enabled": use_vpr,
+    }
     if use_vpr:
-        slam_cfg.vpr_settings.model_path = ANYLOC_ENGINE
+        params["slam.vpr_options.model_path"] = ANYLOC_ENGINE
+    return params
 
-    return odom_cfg, slam_cfg
+def make_tracker(rig, params):
+    """An offline tracker, so its SLAM runs with slam.reproduce_mode."""
+    return vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamOffline, params)
+
+def make_slam(rig, primary_cameras, params):
+    """A standalone Slam with slam.reproduce_mode, as an offline tracker's."""
+    return vslam.Slam(rig, primary_cameras, {**params, "slam.reproduce_mode": True})
+
+def default_param(key):
+    return vslam.param_schema()[key]["default"]
 
 def noise_images(seed):
     """Stereo pair of untrackable noise, used where only the pixels matter."""
@@ -80,13 +87,13 @@ def noise_images(seed):
     return [np.ascontiguousarray(rng.randint(0, 256, (H, W), dtype=np.uint8)) for _ in range(2)]
 
 def finished(request):
-    """The request, which sync_mode must have finished by the time the call that made it returns."""
+    """The request, which slam.reproduce_mode must have finished by the time the call that made it returns."""
     if not request.done():
-        raise AssertionError("sync_mode must finish the request before the call returns")
+        raise AssertionError("slam.reproduce_mode must finish the request before the call returns")
     return request
 
 def recognize_place(slam, images, timestamp_ns):
-    """Return the (result, error_message) of a place recognition query; needs sync_mode."""
+    """Return the (result, error_message) of a place recognition query; needs slam.reproduce_mode."""
     request = finished(slam.recognize_place_by_frame(images, timestamp_ns))
     return request.result(), request.error_message
 
@@ -104,12 +111,12 @@ def localization_settings(**kwargs):
         horizontal_step=0.0625, vertical_step=0.0625, angular_step_rads=0.03125, **kwargs)
 
 def localize_in_map(slam, folder, images, timestamp_ns, settings, guess_pose=None):
-    """Localize and return the (pose, error_message) of the request; needs sync_mode."""
+    """Localize and return the (pose, error_message) of the request; needs slam.reproduce_mode."""
     request = finished(slam.localize_in_map(folder, timestamp_ns, guess_pose, images, settings))
     return request.result(), request.error_message
 
 def save_map(slam, folder):
-    """Save the map and return whether it was saved; needs sync_mode."""
+    """Save the map and return whether it was saved; needs slam.reproduce_mode."""
     return finished(slam.save_map(folder)).result()
 
 def pose_arrays(pose):
@@ -121,82 +128,15 @@ class TestVprBindings(unittest.TestCase):
     """The place recognition API surface, without a tracker."""
 
     def test_vpr_defaults(self):
-        cfg = vslam.Slam.Config()
-        self.assertFalse(cfg.use_vpr)
-        self.assertEqual(cfg.vpr_settings.model_path, "")
-        self.assertAlmostEqual(cfg.vpr_settings.score_threshold, 0.68, places=5)
-        self.assertEqual(cfg.vpr_settings.vocabulary_path, "")
-        self.assertEqual(cfg.vpr_settings.vocabulary_min_keyframes, 10)
-        self.assertEqual(cfg.vpr_settings.vocabulary_max_keyframes, 100)
+        params = vslam.Slam(make_rig()[0], [0, 1]).get_params()
+        self.assertFalse(params["slam.vpr_options.enabled"])
+        self.assertEqual(params["slam.vpr_options.model_path"], "")
+        self.assertAlmostEqual(params["slam.vpr_options.score_threshold"], 0.68, places=5)
+        self.assertEqual(params["slam.vpr_options.vocabulary_path"], "")
+        self.assertEqual(params["slam.vpr_options.min_training_keyframes"], 10)
+        self.assertEqual(params["slam.vpr_options.max_training_keyframes"], 100)
+        self.assertEqual(params["slam.loop_closure_solver_type"], "two_steps_easy")
         self.assertEqual(localization_settings().vpr_candidates, 5)
-
-    def test_config_vpr_keyword_arguments(self):
-        # Distinct values, so an argument bound to the wrong field shows.
-        cfg = vslam.Slam.Config(
-            use_vpr=True,
-            vpr_settings=vslam.Slam.VprSettings(
-                model_path="/tmp/anyloc.engine",
-                score_threshold=0.75,
-                vocabulary_path="/tmp/a.vocabulary",
-                vocabulary_min_keyframes=3,
-                vocabulary_max_keyframes=7),
-            loop_closure_mode=vslam.Slam.LoopClosureMode.VPR)
-
-        self.assertTrue(cfg.use_vpr)
-        self.assertEqual(cfg.vpr_settings.model_path, "/tmp/anyloc.engine")
-        self.assertAlmostEqual(cfg.vpr_settings.score_threshold, 0.75, places=5)
-        self.assertEqual(cfg.vpr_settings.vocabulary_path, "/tmp/a.vocabulary")
-        self.assertEqual(cfg.vpr_settings.vocabulary_min_keyframes, 3)
-        self.assertEqual(cfg.vpr_settings.vocabulary_max_keyframes, 7)
-        self.assertEqual(cfg.loop_closure_mode, vslam.Slam.LoopClosureMode.VPR)
-
-        # unnamed parameters are not supported (kw_only)
-        with self.assertRaises(TypeError):
-            vslam.Slam.VprSettings("/tmp/anyloc.engine")  # type: ignore
-
-    def test_config_vpr_modifiers(self):
-        cfg = vslam.Slam.Config()
-        cfg.use_vpr = True
-        # Writes through vpr_settings reach the config itself.
-        cfg.vpr_settings.model_path = "/tmp/other.engine"
-        cfg.vpr_settings.score_threshold = 0.25
-        cfg.vpr_settings.vocabulary_path = "/tmp/b.vocabulary"
-        cfg.vpr_settings.vocabulary_min_keyframes = 4
-        cfg.vpr_settings.vocabulary_max_keyframes = 9
-
-        self.assertTrue(cfg.use_vpr)
-        self.assertEqual(cfg.vpr_settings.model_path, "/tmp/other.engine")
-        self.assertAlmostEqual(cfg.vpr_settings.score_threshold, 0.25, places=5)
-        self.assertEqual(cfg.vpr_settings.vocabulary_path, "/tmp/b.vocabulary")
-        self.assertEqual(cfg.vpr_settings.vocabulary_min_keyframes, 4)
-        self.assertEqual(cfg.vpr_settings.vocabulary_max_keyframes, 9)
-        # Each config owns its settings: the defaults of the next one are untouched.
-        self.assertEqual(vslam.Slam.Config().vpr_settings.model_path, "")
-
-        settings = vslam.Slam.VprSettings(model_path="/tmp/third.engine")
-        cfg.vpr_settings = settings
-        settings.model_path = "/tmp/changed.engine"
-        self.assertEqual(cfg.vpr_settings.model_path, "/tmp/third.engine")
-
-    def test_config_repr_mentions_vpr(self):
-        text = repr(vslam.Slam.Config(use_vpr=True, vpr_settings=vslam.Slam.VprSettings(
-            model_path="/tmp/anyloc.engine", score_threshold=0.75, vocabulary_path="/tmp/a.vocabulary",
-            vocabulary_min_keyframes=3, vocabulary_max_keyframes=7)))
-        self.assertIn('use_vpr=True, vpr_settings=cuvslam.Slam.VprSettings(model_path=/tmp/anyloc.engine, '
-                      'score_threshold=0.75, vocabulary_path=/tmp/a.vocabulary, vocabulary_min_keyframes=3, '
-                      'vocabulary_max_keyframes=7)', text)
-
-    def test_loop_closure_mode_enum(self):
-        self.assertEqual(set(vslam.Slam.LoopClosureMode.__members__), {'LSI', 'VPR'})
-        self.assertEqual(vslam.Slam.Config().loop_closure_mode, vslam.Slam.LoopClosureMode.LSI)
-
-    def test_config_loop_closure_mode(self):
-        cfg = vslam.Slam.Config(loop_closure_mode=vslam.Slam.LoopClosureMode.VPR)
-        self.assertEqual(cfg.loop_closure_mode, vslam.Slam.LoopClosureMode.VPR)
-        self.assertIn('loop_closure_mode=LoopClosureMode.VPR', repr(cfg))
-
-        cfg.loop_closure_mode = vslam.Slam.LoopClosureMode.LSI
-        self.assertEqual(cfg.loop_closure_mode, vslam.Slam.LoopClosureMode.LSI)
 
     def test_place_recognition_fields(self):
         place = vslam.Slam.PlaceRecognition()
@@ -229,22 +169,21 @@ class TestVprOff(unittest.TestCase):
     def setUp(self):
         self.rig, _ = make_rig()
         self.images = noise_images(1)
-        odom_cfg, slam_cfg = make_configs(False)
-        self.tracker = vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        self.tracker = make_tracker(self.rig, make_params(False))
 
     def test_recognize_reports_an_error_instead_of_a_result(self):
         result, error = recognize_place(self.tracker.slam, self.images, FRAME_PERIOD_NS)
 
         # A no-match error would hide the misconfiguration.
         self.assertIsNone(result)
-        self.assertIn("use_vpr", error)
+        self.assertIn("vpr_options.enabled", error)
 
     def test_localize_in_map_without_a_guess_pose_is_rejected(self):
         # A usage error: raises before reading the map, so the folder need not exist.
         with self.assertRaises(ValueError) as caught:
             localize_in_map(self.tracker.slam, "/nonexistent/map", self.images, FRAME_PERIOD_NS,
                             localization_settings())
-        self.assertIn("use_vpr", str(caught.exception))
+        self.assertIn("vpr_options.enabled", str(caught.exception))
 
 
 @needs_anyloc
@@ -254,10 +193,10 @@ class TestVprFrameSelection(unittest.TestCase):
     def setUp(self):
         self.rig, _ = make_rig()
         self.images = noise_images(2)
-        _, self.slam_cfg = make_configs(True)
+        self.params = make_params(True)
 
     def test_a_frame_with_no_images_reports_an_error(self):
-        slam = vslam.Slam(self.rig, [0, 1], self.slam_cfg)
+        slam = make_slam(self.rig, [0, 1], self.params)
 
         result, error = recognize_place(slam, [], FRAME_PERIOD_NS)
 
@@ -266,7 +205,7 @@ class TestVprFrameSelection(unittest.TestCase):
 
     def test_a_frame_from_no_primary_camera_reports_an_error(self):
         # Only primary cameras are mapped; others would yield a misleading no-match error.
-        slam = vslam.Slam(self.rig, [1], self.slam_cfg)
+        slam = make_slam(self.rig, [1], self.params)
 
         result, error = recognize_place(slam, self.images[:1], FRAME_PERIOD_NS)
 
@@ -274,7 +213,7 @@ class TestVprFrameSelection(unittest.TestCase):
         self.assertIn("primary camera", error)
 
     def test_an_empty_map_reports_no_match(self):
-        slam = vslam.Slam(self.rig, [0, 1], self.slam_cfg)
+        slam = make_slam(self.rig, [0, 1], self.params)
 
         result, error = recognize_place(slam, self.images, FRAME_PERIOD_NS)
 
@@ -283,39 +222,31 @@ class TestVprFrameSelection(unittest.TestCase):
 
 
 class TestVprLoopClosureModeConfig(unittest.TestCase):
-    """LoopClosureMode.VPR on a synthetic sequence, and the configurations it rejects."""
+    """slam.loop_closure_solver_type vpr on a synthetic sequence, and the configurations it rejects."""
 
     def setUp(self):
         self.rig, self.cameras = make_rig()
 
-    def make_tracker(self, slam_cfg):
-        odom_cfg, _ = make_configs(False)
-        return vslam.Tracker(self.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+    def vpr_loop_closure_params(self, use_vpr=True):
+        return {**make_params(use_vpr), "slam.loop_closure_solver_type": "vpr"}
 
-    def vpr_loop_closure_config(self, use_vpr=True):
-        _, slam_cfg = make_configs(use_vpr)
-        slam_cfg.loop_closure_mode = vslam.Slam.LoopClosureMode.VPR
-        return slam_cfg
-
-    def assert_slam_rejects(self, slam_cfg, field):
+    def assert_slam_rejects(self, params, field):
         # Slam, not Tracker, which rejects some of these configurations first.
         with self.assertRaises(ValueError) as caught:
-            vslam.Slam(self.rig, [0, 1], slam_cfg)
-        self.assertIn("loop_closure_mode", str(caught.exception))
+            make_slam(self.rig, [0, 1], params)
+        self.assertIn("loop_closure_solver_type", str(caught.exception))
         self.assertIn(field, str(caught.exception))
 
     def test_needs_a_place_recognition_backend(self):
-        self.assert_slam_rejects(self.vpr_loop_closure_config(use_vpr=False), "use_vpr")
+        self.assert_slam_rejects(self.vpr_loop_closure_params(use_vpr=False), "vpr_options.enabled")
 
     @needs_cuda
     def test_rejects_gt_align_mode(self):
-        slam_cfg = self.vpr_loop_closure_config()
-        slam_cfg.gt_align_mode = True
-        self.assert_slam_rejects(slam_cfg, "gt_align_mode")
+        self.assert_slam_rejects({**self.vpr_loop_closure_params(), "slam.gt_align_mode": True}, "gt_align_mode")
 
     @needs_anyloc
     def test_tracks_a_synthetic_sequence(self):
-        tracker = self.make_tracker(self.vpr_loop_closure_config())
+        tracker = make_tracker(self.rig, self.vpr_loop_closure_params())
         generator = data.ImageGenerator(self.cameras, STEPS)
 
         tracked = 0
@@ -334,67 +265,60 @@ class TestVprAnyLocConfig(unittest.TestCase):
 
     def test_needs_the_gpu(self):
         # Checked before loading the engine, so it needs neither the file nor USE_TENSORRT.
-        _, slam_cfg = make_configs(True)
-        slam_cfg.use_gpu = False
-        slam_cfg.vpr_settings.model_path = "/nonexistent/anyloc.engine"
+        params = {**make_params(True), "slam.use_gpu": False,
+                  "slam.vpr_options.model_path": "/nonexistent/anyloc.engine"}
         with self.assertRaises(ValueError) as caught:
-            vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
+            make_slam(make_rig()[0], [0, 1], params)
         self.assertIn("use_gpu", str(caught.exception))
 
     @needs_cuda
     def test_needs_a_score_threshold_in_0_1(self):
         for threshold in (-0.1, 1.5, float("nan")):
-            _, slam_cfg = make_configs(True)
-            slam_cfg.vpr_settings.score_threshold = threshold
-            slam_cfg.vpr_settings.model_path = "/nonexistent/anyloc.engine"
+            params = {**make_params(True), "slam.vpr_options.score_threshold": threshold,
+                      "slam.vpr_options.model_path": "/nonexistent/anyloc.engine"}
             with self.assertRaises(ValueError, msg=threshold) as caught:
-                vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
+                make_slam(make_rig()[0], [0, 1], params)
             self.assertIn("score_threshold", str(caught.exception))
 
     def test_vocabulary_settings_need_use_vpr(self):
         for name, value in (("vocabulary_path", "/nonexistent/test.vocabulary"),
-                            ("vocabulary_min_keyframes", 3), ("vocabulary_max_keyframes", 200)):
-            _, slam_cfg = make_configs(False)
-            setattr(slam_cfg.vpr_settings, name, value)
+                            ("min_training_keyframes", 3), ("max_training_keyframes", 200)):
+            params = {**make_params(False), f"slam.vpr_options.{name}": value}
             with self.assertRaises(ValueError, msg=name) as caught:
-                vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
-            self.assertIn("use_vpr", str(caught.exception))
+                make_slam(make_rig()[0], [0, 1], params)
+            self.assertIn("vpr_options.enabled", str(caught.exception))
 
     @needs_cuda
     def test_a_vocabulary_file_replaces_the_online_fit_settings(self):
-        for name, value in (("vocabulary_min_keyframes", 3), ("vocabulary_max_keyframes", 200)):
-            _, slam_cfg = make_configs(True)
-            slam_cfg.vpr_settings.model_path = "/nonexistent/anyloc.engine"
-            slam_cfg.vpr_settings.vocabulary_path = "/nonexistent/test.vocabulary"
-            setattr(slam_cfg.vpr_settings, name, value)
+        for name, value in (("min_training_keyframes", 3), ("max_training_keyframes", 200)):
+            params = {**make_params(True), "slam.vpr_options.model_path": "/nonexistent/anyloc.engine",
+                      "slam.vpr_options.vocabulary_path": "/nonexistent/test.vocabulary",
+                      f"slam.vpr_options.{name}": value}
             with self.assertRaises(ValueError, msg=name) as caught:
-                vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
+                make_slam(make_rig()[0], [0, 1], params)
             self.assertIn("vocabulary_path", str(caught.exception))
 
     @needs_cuda
     def test_online_fit_settings_must_be_in_order(self):
         # 1 <= min <= max.
-        for name, value in (("vocabulary_min_keyframes", 0), ("vocabulary_max_keyframes", 7)):
-            _, slam_cfg = make_configs(True)
-            slam_cfg.vpr_settings.model_path = "/nonexistent/anyloc.engine"
-            setattr(slam_cfg.vpr_settings, name, value)
+        for name, value in (("min_training_keyframes", 0), ("max_training_keyframes", 7)):
+            params = {**make_params(True), "slam.vpr_options.model_path": "/nonexistent/anyloc.engine",
+                      f"slam.vpr_options.{name}": value}
             with self.assertRaises(ValueError, msg=name) as caught:
-                vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
+                make_slam(make_rig()[0], [0, 1], params)
             self.assertIn(name, str(caught.exception))
 
     def test_vocabulary_builder_needs_its_fit_settings_in_order(self):
         # Checked before loading the engine, as for a session.
-        for name, value in (("vocabulary_min_keyframes", 0), ("vocabulary_max_keyframes", 7)):
-            settings = vslam.Slam.VprSettings(model_path="/nonexistent/anyloc.engine")
-            setattr(settings, name, value)
+        for name, value in (("min_training_keyframes", 0), ("max_training_keyframes", 7)):
+            params = {"slam.vpr_options.model_path": "/nonexistent/anyloc.engine", f"slam.vpr_options.{name}": value}
             with self.assertRaises(ValueError, msg=name) as caught:
-                vslam.VprVocabularyBuilder(settings)
+                vslam.VprVocabularyBuilder(params)
             self.assertIn(name, str(caught.exception))
 
     def test_vocabulary_builder_needs_an_engine(self):
-        settings = vslam.Slam.VprSettings(model_path="/nonexistent/anyloc.engine")
         with self.assertRaises(RuntimeError):
-            vslam.VprVocabularyBuilder(settings)
+            vslam.VprVocabularyBuilder({"slam.vpr_options.model_path": "/nonexistent/anyloc.engine"})
 
     @needs_cuda
     def test_slam_rejects_a_file_that_is_no_engine(self):
@@ -403,15 +327,14 @@ class TestVprAnyLocConfig(unittest.TestCase):
         with tempfile.NamedTemporaryFile() as engine:
             engine.write(b"not an engine")
             engine.flush()
-            _, slam_cfg = make_configs(True)
-            slam_cfg.vpr_settings.model_path = engine.name
+            params = {**make_params(True), "slam.vpr_options.model_path": engine.name}
             with self.assertRaises(RuntimeError) as caught:
-                vslam.Slam(make_rig()[0], [0, 1], slam_cfg)
+                make_slam(make_rig()[0], [0, 1], params)
         self.assertRegex(str(caught.exception), "(?i)tensorrt")
 
     @needs_anyloc
     def test_localization_without_a_guess_pose_needs_a_candidate(self):
-        slam = vslam.Slam(make_rig()[0], [0, 1], make_configs(True)[1])
+        slam = make_slam(make_rig()[0], [0, 1], make_params(True))
         # Raises before reading the map, so the folder need not exist.
         with self.assertRaises(ValueError) as caught:
             localize_in_map(slam, "/nonexistent/map", noise_images(3), FRAME_PERIOD_NS,
@@ -424,7 +347,7 @@ class TestVprVocabularyBuilder(unittest.TestCase):
     """A vocabulary file fitted to noise images, and Slam loading it."""
 
     FILE_BYTES = 24 + 32 * 384 * 4 + 8  # header, 32 centers of 384 floats, no places
-    MIN_IMAGES = vslam.Slam.VprSettings().vocabulary_min_keyframes
+    MIN_IMAGES = default_param("slam.vpr_options.min_training_keyframes")
 
     def setUp(self):
         self.folder = tempfile.mkdtemp()
@@ -434,20 +357,18 @@ class TestVprVocabularyBuilder(unittest.TestCase):
         shutil.rmtree(self.folder, ignore_errors=True)
 
     def make_builder(self, max_images=10):
-        return vslam.VprVocabularyBuilder(
-            vslam.Slam.VprSettings(model_path=ANYLOC_ENGINE, vocabulary_max_keyframes=max_images))
+        return vslam.VprVocabularyBuilder({"slam.vpr_options.model_path": ANYLOC_ENGINE,
+                                           "slam.vpr_options.max_training_keyframes": max_images})
 
     @staticmethod
     def add_images(builder, count):
         for seed in range(count):
             builder.add_image(noise_images(seed)[0])
 
-    def vocabulary_config(self):
-        _, slam_cfg = make_configs(True)
-        slam_cfg.vpr_settings.vocabulary_path = self.path
-        return slam_cfg
+    def vocabulary_params(self):
+        return {**make_params(True), "slam.vpr_options.vocabulary_path": self.path}
 
-    def test_capacity_is_vocabulary_max_keyframes(self):
+    def test_capacity_is_max_training_keyframes(self):
         builder = self.make_builder()
         self.assertEqual(builder.capacity, 10)
 
@@ -464,11 +385,12 @@ class TestVprVocabularyBuilder(unittest.TestCase):
         with self.assertRaises(ValueError):
             builder.add_image(noise_images(10)[0])
 
-        vslam.Slam(make_rig()[0], [0, 1], self.vocabulary_config())
+        make_slam(make_rig()[0], [0, 1], self.vocabulary_params())
 
-    def test_save_needs_vocabulary_min_keyframes(self):
-        builder = vslam.VprVocabularyBuilder(
-            vslam.Slam.VprSettings(model_path=ANYLOC_ENGINE, vocabulary_min_keyframes=3, vocabulary_max_keyframes=10))
+    def test_save_needs_min_training_keyframes(self):
+        builder = vslam.VprVocabularyBuilder({"slam.vpr_options.model_path": ANYLOC_ENGINE,
+                                              "slam.vpr_options.min_training_keyframes": 3,
+                                              "slam.vpr_options.max_training_keyframes": 10})
         self.add_images(builder, 2)
         with self.assertRaises(ValueError):
             builder.save(self.path)
@@ -490,7 +412,7 @@ class TestVprVocabularyBuilder(unittest.TestCase):
         builder = self.make_builder()
         self.add_images(builder, self.MIN_IMAGES)
         builder.save(self.path)
-        slam = vslam.Slam(make_rig()[0], [0, 1], self.vocabulary_config())
+        slam = make_slam(make_rig()[0], [0, 1], self.vocabulary_params())
         os.remove(self.path)
 
         # Localizing reads the file again; its error reaches the request instead of escaping.
@@ -502,14 +424,14 @@ class TestVprVocabularyBuilder(unittest.TestCase):
         with open(self.path, "wb") as file:
             file.write(b"not a vocabulary")
         with self.assertRaises(RuntimeError) as caught:
-            vslam.Slam(make_rig()[0], [0, 1], self.vocabulary_config())
+            make_slam(make_rig()[0], [0, 1], self.vocabulary_params())
         self.assertIn(self.path, str(caught.exception))
 
 
 @needs_cuda
 @unittest.skipIf(TENSORRT_WHEEL, "cuvslam loads the tensorrt extra's TensorRT by a path the library path can't hide")
 class TestVprWithoutTensorRt(unittest.TestCase):
-    """Only use_vpr needs TensorRT: these tests also pass in a process that cannot load it."""
+    """Only slam.vpr_options.enabled needs TensorRT: these tests also pass in a process that cannot load it."""
 
     def run_without_tensorrt(self, *args):
         # An empty libnvinfer first on the library path, which the loader reads only at process start, stands in
@@ -542,7 +464,7 @@ class TestBuildAnyLocEngine(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             engine = os.path.join(folder, "anyloc.engine")
             vslam.build_anyloc_engine(engine)
-            vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=engine)).add_image(noise_images(0)[0])
+            vslam.VprVocabularyBuilder({"slam.vpr_options.model_path": engine}).add_image(noise_images(0)[0])
 
 
 class TestBuildAnyLocEngineArguments(unittest.TestCase):
@@ -589,7 +511,7 @@ class TestVprAnyLoc(unittest.TestCase):
         cls.rig = cls.make_reader().rig
         cls.map_dir = tempfile.mkdtemp()
         cls.vocabulary_dir = tempfile.mkdtemp()
-        cls.tracker = cls.make_tracker(cls.anyloc_config())
+        cls.tracker = cls.make_tracker(cls.anyloc_params())
         cls.tracker.slam.get_pose_graph()  # enables publishing the pose graph
         cls.frames = cls.track_prefix(cls.tracker)
         if not save_map(cls.tracker.slam, cls.map_dir):
@@ -603,23 +525,20 @@ class TestVprAnyLoc(unittest.TestCase):
         shutil.rmtree(cls.vocabulary_dir, ignore_errors=True)
 
     @staticmethod
-    def anyloc_config():
-        _, slam_cfg = make_configs(True)
-        slam_cfg.max_map_size = 0  # never merge nodes out of the VPR map
-        return slam_cfg
+    def anyloc_params():
+        return {**make_params(True), "slam.max_pose_graph_nodes": 0}  # never merge nodes out of the VPR map
 
     @classmethod
     def fit_vocabulary(cls, path):
         """Fit a vocabulary file to images spread over the whole sequence, up to the builder's capacity."""
-        builder = vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=ANYLOC_ENGINE))
+        builder = vslam.VprVocabularyBuilder({"slam.vpr_options.model_path": ANYLOC_ENGINE})
         reader = cls.make_reader()
         reader.replay(_VocabularyReplay(builder, reader.total_frames // builder.capacity + 1))
         builder.save(path)
 
     @classmethod
-    def make_tracker(cls, slam_cfg):
-        odom_cfg, _ = make_configs(False)
-        return vslam.Tracker(cls.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+    def make_tracker(cls, params):
+        return make_tracker(cls.rig, params)
 
     @classmethod
     def track_prefix(cls, tracker, n_frames=None):
@@ -653,13 +572,12 @@ class TestVprAnyLoc(unittest.TestCase):
             self.assertLessEqual(place.score, 1.0 + 1e-5)
             self.assertLessEqual(abs(place.timestamp_ns - timestamp), self.MAX_TIME_TO_NODE_NS)
 
-    def test_a_session_fits_its_own_vocabulary_at_vocabulary_min_keyframes(self):
+    def test_a_session_fits_its_own_vocabulary_at_min_training_keyframes(self):
         # Fewer keyframes than the default minimum: only a minimum of 1 has a vocabulary to recognize with.
-        default = vslam.Slam.VprSettings().vocabulary_min_keyframes
+        default = default_param("slam.vpr_options.min_training_keyframes")
         for min_keyframes, recognized in ((1, True), (default, False)):
-            slam_cfg = self.anyloc_config()
-            slam_cfg.vpr_settings.vocabulary_min_keyframes = min_keyframes
-            tracker = self.make_tracker(slam_cfg)
+            params = {**self.anyloc_params(), "slam.vpr_options.min_training_keyframes": min_keyframes}
+            tracker = self.make_tracker(params)
             tracker.slam.get_pose_graph()  # enables publishing the pose graph
             timestamp, images = self.track_prefix(tracker, n_frames=10)[0]
             self.assertLess(len(tracker.slam.get_pose_graph().nodes), default)
@@ -681,7 +599,7 @@ class TestVprAnyLoc(unittest.TestCase):
         mapped = self.recognize_all(self.tracker.slam, self.frames)
         self.assertTrue(mapped)
 
-        session = self.make_tracker(self.anyloc_config())
+        session = self.make_tracker(self.anyloc_params())
         localized_at = None
         for timestamp, images in self.frames[::3]:
             session.track(timestamp, images)
@@ -706,9 +624,7 @@ class TestVprAnyLoc(unittest.TestCase):
         # With map_path the map lives in LMDB; ending the session writes the VPR map there too.
         map_dir = tempfile.mkdtemp()
         try:
-            slam_cfg = self.anyloc_config()
-            slam_cfg.map_path = map_dir
-            tracker = self.make_tracker(slam_cfg)
+            tracker = self.make_tracker({**self.anyloc_params(), "slam.map_path": map_dir})
             frames = self.track_prefix(tracker, n_frames=200)
             del tracker
 
@@ -719,9 +635,9 @@ class TestVprAnyLoc(unittest.TestCase):
         finally:
             shutil.rmtree(map_dir, ignore_errors=True)
 
-    def relocalize(self, timestamp, images, settings, folder, slam_cfg=None):
+    def relocalize(self, timestamp, images, settings, folder, params=None):
         """Localize one frame of a fresh session in the saved map, without a guess pose."""
-        tracker = self.make_tracker(slam_cfg or self.anyloc_config())
+        tracker = self.make_tracker(params or self.anyloc_params())
         tracker.track(timestamp, images)
         return localize_in_map(tracker.slam, folder, images, timestamp, settings)
 
@@ -740,8 +656,7 @@ class TestVprAnyLoc(unittest.TestCase):
 
     def test_localization_without_a_guess_pose_needs_a_map_that_carries_an_index(self):
         # Saved without place recognition, so it must fail rather than grid-search the whole map.
-        _, slam_cfg = make_configs(False)
-        tracker = self.make_tracker(slam_cfg)
+        tracker = self.make_tracker(make_params(False))
         frames = self.track_prefix(tracker, n_frames=60)
         folder = tempfile.mkdtemp()
         try:
@@ -758,13 +673,12 @@ class TestVprAnyLoc(unittest.TestCase):
 
     def test_a_session_of_another_vocabulary_leaves_the_saved_index_unused(self):
         # The saved map fitted its own vocabulary, so only a guess pose localizes in it.
-        slam_cfg = self.anyloc_config()
-        slam_cfg.vpr_settings.vocabulary_path = self.vocabulary_path
+        params = {**self.anyloc_params(), "slam.vpr_options.vocabulary_path": self.vocabulary_path}
         poses = {stamped.timestamp_ns: stamped.pose for stamped in self.tracker.slam.get_all_slam_poses()}
 
         localized = 0
         for timestamp, images in self.frames[::3]:
-            session = self.make_tracker(slam_cfg)
+            session = self.make_tracker(params)
             session.track(timestamp, images)
             pose, error = localize_in_map(session.slam, self.map_dir, images, timestamp,
                                           localization_settings(vpr_candidates=3))
@@ -777,16 +691,15 @@ class TestVprAnyLoc(unittest.TestCase):
         self.assertGreater(localized, 0, "no frame localized in the saved map even with a guess pose")
 
     def test_sessions_that_share_a_vocabulary_file_localize_in_each_others_maps(self):
-        slam_cfg = self.anyloc_config()
-        slam_cfg.vpr_settings.vocabulary_path = self.vocabulary_path
-        tracker = self.make_tracker(slam_cfg)
+        params = {**self.anyloc_params(), "slam.vpr_options.vocabulary_path": self.vocabulary_path}
+        tracker = self.make_tracker(params)
         frames = self.track_prefix(tracker, n_frames=200)
         folder = tempfile.mkdtemp()
         try:
             self.assertTrue(save_map(tracker.slam, folder))
             del tracker
 
-            results = [self.relocalize(timestamp, images, localization_settings(vpr_candidates=3), folder, slam_cfg)
+            results = [self.relocalize(timestamp, images, localization_settings(vpr_candidates=3), folder, params)
                        for timestamp, images in frames[::3]]
             self.assertTrue(any(pose is not None for pose, _ in results),
                             f"no frame relocalized without a guess pose; errors were {sorted({e for _, e in results})}")
@@ -818,23 +731,18 @@ class TestVprFollowsPoseGraph(unittest.TestCase):
         self.reader = EdexReader(KITTI_07_DIR, stereo_edex=os.path.join(KITTI_07_DIR, "stereo.edex"))
         self.assertTrue(self.reader.validate_rig(), f"invalid rig in {KITTI_07_DIR}")
 
-        odom_cfg = vslam.Odometry.Config()
-        odom_cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        odom_cfg.rectified_stereo_camera = True
-        odom_cfg.async_sba = False
-        odom_cfg.enable_observations_export = True
-        odom_cfg.enable_landmarks_export = True
-
-        slam_cfg = vslam.Slam.Config()
-        slam_cfg.sync_mode = True
-        slam_cfg.enable_reading_internals = True
-        # Unbounded, so early nodes are not merged away before the loop closes.
-        slam_cfg.max_map_size = 0
-        slam_cfg.use_vpr = True
-        slam_cfg.vpr_settings.model_path = ANYLOC_ENGINE
-
-        self.tracker = vslam.Tracker(
-            self.reader.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params = {
+            "odometry.odometry_mode": "multicamera",
+            "odometry.sof.rectified_stereo_camera": True,
+            "odometry.enable_observations_export": True,
+            "odometry.enable_landmarks_export": True,
+            "slam.enable_reading_internals": True,
+            # Unbounded, so early nodes are not merged away before the loop closes.
+            "slam.max_pose_graph_nodes": 0,
+            "slam.vpr_options.enabled": True,
+            "slam.vpr_options.model_path": ANYLOC_ENGINE,
+        }
+        self.tracker = make_tracker(self.reader.rig, params)
         self.tracker.slam.get_pose_graph()  # enables publishing the pose graph
 
     def test_recognized_pose_follows_the_optimization(self):
@@ -907,7 +815,7 @@ class TestVprFollowsPoseGraph(unittest.TestCase):
 @unittest.skipUnless(os.path.isdir(KITTI_07_DIR), f"needs a loop-closing sequence at {KITTI_07_DIR}")
 @needs_anyloc
 class TestVprLoopClosureMode(unittest.TestCase):
-    """LoopClosureMode.VPR closes real loops from place recognition candidates."""
+    """slam.loop_closure_solver_type vpr closes real loops from place recognition candidates."""
 
     # Loop closures must revisit, in ground truth, a place this close and this old.
     REVISIT_RADIUS_M = 15.0
@@ -922,23 +830,18 @@ class TestVprLoopClosureMode(unittest.TestCase):
         self.reader = EdexReader(KITTI_07_DIR, stereo_edex=os.path.join(KITTI_07_DIR, "stereo.edex"))
         self.assertTrue(self.reader.validate_rig(), f"invalid rig in {KITTI_07_DIR}")
 
-        odom_cfg = vslam.Odometry.Config()
-        odom_cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        odom_cfg.rectified_stereo_camera = True
-        odom_cfg.async_sba = False
-        odom_cfg.enable_observations_export = True
-        odom_cfg.enable_landmarks_export = True
-
-        slam_cfg = vslam.Slam.Config()
-        slam_cfg.sync_mode = True
-        slam_cfg.enable_reading_internals = True
-        slam_cfg.max_map_size = 0
-        slam_cfg.use_vpr = True
-        slam_cfg.vpr_settings.model_path = ANYLOC_ENGINE
-        slam_cfg.loop_closure_mode = vslam.Slam.LoopClosureMode.VPR
-
-        self.tracker = vslam.Tracker(
-            self.reader.rig, vslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+        params = {
+            "odometry.odometry_mode": "multicamera",
+            "odometry.sof.rectified_stereo_camera": True,
+            "odometry.enable_observations_export": True,
+            "odometry.enable_landmarks_export": True,
+            "slam.enable_reading_internals": True,
+            "slam.max_pose_graph_nodes": 0,
+            "slam.vpr_options.enabled": True,
+            "slam.vpr_options.model_path": ANYLOC_ENGINE,
+            "slam.loop_closure_solver_type": "vpr",
+        }
+        self.tracker = make_tracker(self.reader.rig, params)
         self.tracker.slam.get_pose_graph()  # enables publishing the pose graph
 
     def test_vpr_driven_loop_closure_closes_a_loop(self):
@@ -949,7 +852,7 @@ class TestVprLoopClosureMode(unittest.TestCase):
         loop_closures = self.tracker.slam.get_loop_closure_poses()
         self.assertGreater(
             len(loop_closures), 0,
-            f"loop_closure_mode=VPR closed no loop on {KITTI_07_DIR}, which LSI does close")
+            f"slam.loop_closure_solver_type=vpr closed no loop on {KITTI_07_DIR}, which two_steps_easy does close")
 
         # KITTI ground truth has one row per frame, in replay order.
         gt_positions = np.loadtxt(os.path.join(KITTI_07_DIR, "gt.txt")).reshape(-1, 3, 4)[:, :, 3]

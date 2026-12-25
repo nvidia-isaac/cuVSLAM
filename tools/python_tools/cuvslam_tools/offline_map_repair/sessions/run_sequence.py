@@ -48,18 +48,20 @@ from cuvslam_tools.offline_map_repair.sessions.euroc import (
 
 # Shorthands for the pairing the example uses. They expand to --odometry-mode, and
 # exist only so the common case stays short; they are not the available choices.
-MODE_SHORTHAND = {"stereo": "Multicamera", "inertial": "Inertial"}
+MODE_SHORTHAND = {"stereo": "multicamera", "inertial": "inertial"}
 
 # Defaults, not requirements. Any of these can be overridden from the command line.
-ODOMETRY_DEFAULTS = {"async_sba": False, "rectified_stereo_camera": False}
-SLAM_DEFAULTS = {"sync_mode": True, "enable_reading_internals": True}
+# The tracker mode sets odometry.sba.async and slam.reproduce_mode.
+ODOMETRY_DEFAULTS = {"sof.rectified_stereo_camera": "false"}
+SLAM_DEFAULTS = {"enable_reading_internals": "true"}
 
 
 def settings(pairs, defaults):
-    """Parse repeated key=value options over a cuVSLAM config, coercing by default type.
+    """Parse repeated key=value options over the parameters of one component.
 
     The caller picks the configuration, so unknown keys and uncoercible values are
     errors rather than silent no-ops: a typo must not look like a run that honoured it.
+    cuvslam.resolve_params checks both.
     """
     values = dict(defaults)
     for pair in pairs or []:
@@ -70,23 +72,13 @@ def settings(pairs, defaults):
     return values
 
 
-def apply_settings(config, values):
-    """Assign parsed values onto a config instance, coercing strings to the field type."""
-    for key, raw in values.items():
-        if not hasattr(config, key):
-            raise ValueError(f"{type(config).__qualname__} has no setting {key!r}")
-        if isinstance(raw, str):
-            current = getattr(config, key)
-            if isinstance(current, bool):
-                if raw.lower() not in ("true", "false"):
-                    raise ValueError(f"{key} is a flag; expected true or false, got {raw!r}")
-                raw = raw.lower() == "true"
-            elif isinstance(current, int):
-                raw = int(raw)
-            elif isinstance(current, float):
-                raw = float(raw)
-        setattr(config, key, raw)
-    return config
+def resolve(cuvslam, odometry_mode, odometry_values, slam_values):
+    """Turn the settings into typed parameters, such as odometry.sof.rectified_stereo_camera: False."""
+    sets = [f"odometry.{key}={raw}" for key, raw in odometry_values.items()]
+    sets += [f"slam.{key}={raw}" for key, raw in slam_values.items()]
+    # --odometry-mode wins over an odometry_mode setting.
+    sets.append(f"odometry.odometry_mode={odometry_mode}")
+    return cuvslam.resolve_params(sets=sets)
 
 
 def save_map(slam, destination, timeout_s):
@@ -104,10 +96,13 @@ def main(argv=None):
     ap.add_argument("dataset", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--mode", choices=sorted(MODE_SHORTHAND), help="Shorthand for --odometry-mode")
-    ap.add_argument("--odometry-mode", help="Odometry.OdometryMode name, for example Multicamera, Inertial, RGBD")
+    ap.add_argument("--odometry-mode", help="odometry.odometry_mode value in any case, for example multicamera, "
+                    "inertial, rgbd")
     ap.add_argument("--tracker-mode", default="OdometryWithSlamOffline", help="Tracker.Mode name")
-    ap.add_argument("--odometry", action="append", metavar="KEY=VALUE", help="Odometry.Config override; repeatable")
-    ap.add_argument("--slam", action="append", metavar="KEY=VALUE", help="Slam.Config override; repeatable")
+    ap.add_argument("--odometry", action="append", metavar="KEY=VALUE",
+                    help="odometry.KEY parameter value, such as use_prediction=false; repeatable")
+    ap.add_argument("--slam", action="append", metavar="KEY=VALUE",
+                    help="slam.KEY parameter value, such as spatial_index_options.cell_size=1.0; repeatable")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--save-timeout", type=float, default=300.0, help="Map save timeout in seconds")
     ap.add_argument("--source-commit", help="Commit used to build the installed cuVSLAM binding (optional provenance)")
@@ -116,28 +111,28 @@ def main(argv=None):
         ap.error("--save-timeout must be finite and positive")
     if args.mode and args.odometry_mode:
         ap.error("pass either --mode or --odometry-mode, not both")
-    odometry_mode = args.odometry_mode or MODE_SHORTHAND.get(args.mode or "stereo")
+    # Lowercase, so the old enum spellings such as Multicamera or RGBD still work.
+    odometry_mode = (args.odometry_mode or MODE_SHORTHAND.get(args.mode or "stereo")).lower()
     os.environ.setdefault("RERUN", "0")
     import cuvslam
 
     args.output.mkdir(parents=True, exist_ok=True)
     if any(args.output.iterdir()):
         raise ValueError("Output directory must be empty")
-    for name, enum in (("--odometry-mode", cuvslam.Odometry.OdometryMode), ("--tracker-mode", cuvslam.Tracker.Mode)):
-        value = odometry_mode if name == "--odometry-mode" else args.tracker_mode
-        if not hasattr(enum, value):
-            ap.error(f"{name}: unknown {value!r}; choose from {[n for n in dir(enum) if not n.startswith('_')]}")
-    odometry_values = settings(args.odometry, ODOMETRY_DEFAULTS)
-    slam_values = settings(args.slam, SLAM_DEFAULTS)
+    odometry_modes = cuvslam.param_schema()["odometry.odometry_mode"]["values"]
+    if odometry_mode not in odometry_modes:
+        ap.error(f"--odometry-mode: unknown {odometry_mode!r}; choose from {odometry_modes}")
+    if not hasattr(cuvslam.Tracker.Mode, args.tracker_mode):
+        modes = [n for n in dir(cuvslam.Tracker.Mode) if not n.startswith("_")]
+        ap.error(f"--tracker-mode: unknown {args.tracker_mode!r}; choose from {modes}")
+    params = resolve(cuvslam, odometry_mode, settings(args.odometry, ODOMETRY_DEFAULTS),
+                     settings(args.slam, SLAM_DEFAULTS))
     rig = get_rig(str(args.dataset / "mav0"))
-    odom = apply_settings(cuvslam.Odometry.Config(), odometry_values)
-    odom.odometry_mode = getattr(cuvslam.Odometry.OdometryMode, odometry_mode)
-    slam = apply_settings(cuvslam.Slam.Config(), slam_values)
     # The map is what the repair edits, so the tracker mode has to be one that saves
     # one. Odometry-only modes produce a trajectory and nothing to repair.
-    tracker = cuvslam.Tracker(rig, getattr(cuvslam.Tracker.Mode, args.tracker_mode), odom, slam)
+    tracker = cuvslam.Tracker(rig, getattr(cuvslam.Tracker.Mode, args.tracker_mode), params)
     # Multisensor enables IMU fusion whenever the rig supplies an IMU.
-    use_imu = bool(rig.imus) and odometry_mode in ("Inertial", "Multisensor")
+    use_imu = bool(rig.imus) and odometry_mode in ("inertial", "multisensor")
     frames, pairing = frame_metadata(args.dataset, use_imu)
     print(json.dumps({"pairing": pairing}), flush=True)
     results = []
@@ -196,10 +191,9 @@ def main(argv=None):
         # has to carry it for the repair's provenance to mean anything.
         "odometry_mode": odometry_mode,
         "tracker_mode": args.tracker_mode,
-        # Read back off the config objects, so this records what was applied rather
-        # than what was typed: "false" and False must not look like different runs.
-        "odometry_config": {k: str(getattr(odom, k)) for k in odometry_values},
-        "slam_config": {k: str(getattr(slam, k)) for k in slam_values},
+        # Typed by resolve_params, so this records what was applied rather than what
+        # was typed: "false" and False must not look like different runs.
+        "params": params,
         "frames": len(results),
         "imu_samples": imu_samples,
         "tracked": sum(x["odom"] is not None for x in results),

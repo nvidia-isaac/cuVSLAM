@@ -23,6 +23,8 @@ MultiSOFBase::MultiSOFBase(const camera::Rig& rig, const camera::FrustumIntersec
                            const Settings& sof_settings, const odom::KeyFrameSettings& keyframe_settings)
     : rig_(rig),
       fid_(fid),
+      sof_settings_(sof_settings),
+      kf_settings_(keyframe_settings),
       box_prefilter_(sof_settings.box3_prefilter),
       min_depth_(sof_settings.min_depth),
       max_depth_(sof_settings.max_depth),
@@ -61,14 +63,9 @@ void MultiSOFBase::reset_keyframe_selector() {
 
 bool MultiSOFBase::trackNextFrame(const Sources& curr_sources, Images& curr_images, const Images& prev_images,
                                   const Sources& masks_sources, const Isometry3T& predicted_world_from_rig,
-                                  MulticamObservations& observations, FrameState& state,
-                                  const odom::TrackPerFrameSettings& per_frame) {
-  const sof::Settings& sof_settings = per_frame.sof;
-  const odom::KeyFrameSettings& kf_settings = per_frame.kf;
-  // is_mono_mode=false: the keyframe override is applied once globally in KFSelector::select
-  // (see MultiSOFBase::is_keyframe), so the per-camera MonoSOF must not apply it again.
-  const sof::MonoSOFFrameSettings sof_frame_settings{sof_settings, kf_settings, /*is_mono_mode=*/false};
-  box_prefilter_ = sof_settings.box3_prefilter;
+                                  MulticamObservations& observations, FrameState& state) {
+  const sof::MonoSOFFrameSettings sof_frame_settings{sof_settings_};
+  box_prefilter_ = sof_settings_.box3_prefilter;
   TRACE_EVENT ev = profiler_domain_.trace_event("trackNextFrame", profiler_color_);
 
   state = FrameState::None;
@@ -128,7 +125,7 @@ bool MultiSOFBase::trackNextFrame(const Sources& curr_sources, Images& curr_imag
     tracks_vector.export_to_observations_vector(*rig_.intrinsics[cam_id], observations[cam_id]);
   }
 
-  if (is_keyframe(primary_tracks, current_time_ns, kf_settings)) {
+  if (is_keyframe(primary_tracks, current_time_ns)) {
     TRACE_EVENT ev1 = profiler_domain_.trace_event("prim->sec", profiler_color_);
 #ifdef USE_CUDA
     // Ensure all mono-stream GPU work (pyramid builds, feature detection) is fully
@@ -164,8 +161,7 @@ bool MultiSOFBase::trackNextFrame(const Sources& curr_sources, Images& curr_imag
   return true;
 }
 
-bool MultiSOFBase::is_keyframe(const MulticamTracksVector& tracks, const int64_t current_timestamp_ns,
-                               const odom::KeyFrameSettings& kf_settings) {
+bool MultiSOFBase::is_keyframe(const MulticamTracksVector& tracks, const int64_t current_timestamp_ns) {
   last_kf_tracks_vec_.reset();
   all_tracks_vec_.reset();
   for (const auto& [cam_id, tracks_vector] : tracks) {
@@ -179,7 +175,7 @@ bool MultiSOFBase::is_keyframe(const MulticamTracksVector& tracks, const int64_t
   last_kf_tracks_vec_.sort();
 
   if (kf_selector_.select(all_tracks_vec_, current_timestamp_ns, last_kf_tracks_vec_, last_kf_timestamp_,
-                          kf_settings)) {
+                          kf_settings_)) {
     for (const auto& [cam_id, tracks_vector] : tracks) {
       last_kf_tracks_[cam_id] = tracks_vector;
     }

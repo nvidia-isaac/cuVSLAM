@@ -20,31 +20,33 @@
 #include <cstring>
 
 #include "cnpy.h"
-#include "gflags/gflags.h"
 
 #include "common/tga.h"
 #include "utils/image_io.h"
 #include "utils/image_transform.h"
 
-// TODO: rename to cache_as_jpeg or smth
-DEFINE_bool(cache_uncompressed, false, "Cache uncompressed images");
-DEFINE_double(depth_scale_factor, 1000, "Depth scale factor");
-
 namespace {
 using namespace cuvslam;
+
+utils::ImageLoadOptions& LoadOptions() {
+  static utils::ImageLoadOptions options;
+  return options;
+}
 
 bool LoadDepthFromPng16Bit(const std::string& filename, ImageMatrix<float>& depth) {
   ImageMatrix<uint16_t> depth_16;  // read first to 16bit int, then convert to float
   if (!LoadPng(filename, depth_16)) {
     return false;
   }
-  depth = depth_16.cast<float>() / FLAGS_depth_scale_factor;
+  depth = depth_16.cast<float>() / LoadOptions().depth_scale_factor;
   return true;
 }
 
 }  // namespace
 
 namespace cuvslam::utils {
+
+void SetImageLoadOptions(const ImageLoadOptions& options) { LoadOptions() = options; }
 
 struct ImageLoaderT::Impl {
   ImageMatrix<uint8_t> imageMatrix_u8_;
@@ -64,7 +66,7 @@ bool ImageLoaderT::load(const std::string& filename) {
     return false;
   }
   if (!std::strcmp(dot, "png")) {
-    if (FLAGS_cache_uncompressed) {
+    if (LoadOptions().cache_uncompressed) {
       if (!LoadPngCached(filePath, impl_->imageMatrix_u8_)) {
         TraceError("Can't load cached PNG file %s", filePath);
         return false;

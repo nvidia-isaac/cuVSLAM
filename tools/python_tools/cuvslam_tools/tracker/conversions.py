@@ -14,28 +14,29 @@
 
 """Utility functions for converting between different data formats and types."""
 
-from typing import List, Union, Any
+from typing import Any, List, Mapping, Sequence, Union
 import numpy as np
 import argparse
 from scipy.spatial.transform import Rotation
 import cuvslam as vslam
 
+# Values of odometry.sof.multicam_mode, odometry.odometry_mode and --loop_closure_mode the tools take.
+MULTICAM_MODES = ('performance', 'precision', 'moderate')
+ODOMETRY_MODES = ('mono', 'multicamera', 'inertial', 'rgbd', 'multisensor')
+LOOP_CLOSURE_MODES = ('lsi', 'vpr')
 
-def to_str(obj: Any, prefix: str = "  ") -> str:
-    """Convert object attributes to formatted string.
+
+def params_to_str(params: Mapping[str, Any], prefix: str = "  ") -> str:
+    """Format parameter values one per line, as ``key: value``.
 
     Args:
-        obj: Object to convert
+        params: Parameter values, such as Tracker.get_params() returns
         prefix: String prefix for each line
 
     Returns:
-        Formatted string of object attributes
+        Formatted string of the parameter values
     """
-    attributes = [
-        attr for attr in dir(obj)
-        if not callable(getattr(obj, attr)) and not attr.startswith("__")
-    ]
-    return "\n".join(f"{prefix}{attr}: {getattr(obj, attr)}" for attr in attributes)
+    return "\n".join(f"{prefix}{key}: {value}" for key, value in params.items())
 
 
 def str2bool(value: Union[str, bool]) -> bool:
@@ -61,35 +62,27 @@ def str2bool(value: Union[str, bool]) -> bool:
     )
 
 
-def str2multicam_mode(value: str) -> vslam.Odometry.MulticameraMode:
-    """Convert string to multicamera mode enum."""
-    str2multicam_mode_map = {
-        'performance': vslam.Odometry.MulticameraMode.Performance,
-        'precision': vslam.Odometry.MulticameraMode.Precision,
-        'moderate': vslam.Odometry.MulticameraMode.Moderate
-    }
-    return str2multicam_mode_map[value]
+def _parameter_value(value: str, values: Sequence[str], key: str) -> str:
+    """Return the value of an enum parameter for a spelling in any case, such as RGBD for rgbd."""
+    normalized = str(value).lower()
+    if normalized not in values:
+        raise ValueError(f"{key}: unknown value {value!r}; expected one of {', '.join(values)}")
+    return normalized
 
 
-def str2odometry_mode(value: str) -> vslam.Odometry.OdometryMode:
-    """Convert string to odometry mode enum."""
-    str2odometry_mode_map = {
-        'mono': vslam.Odometry.OdometryMode.Mono,
-        'multicamera': vslam.Odometry.OdometryMode.Multicamera,
-        'inertial': vslam.Odometry.OdometryMode.Inertial,
-        'rgbd': vslam.Odometry.OdometryMode.RGBD,
-        'multisensor': vslam.Odometry.OdometryMode.Multisensor
-    }
-    return str2odometry_mode_map[value]
+def str2multicam_mode(value: str) -> str:
+    """Convert a multicamera mode spelling to its odometry.sof.multicam_mode value."""
+    return _parameter_value(value, MULTICAM_MODES, 'odometry.sof.multicam_mode')
 
 
-def str2loop_closure_mode(value: str) -> vslam.Slam.LoopClosureMode:
-    """Convert string to loop closure mode enum."""
-    str2loop_closure_mode_map = {
-        'lsi': vslam.Slam.LoopClosureMode.LSI,
-        'vpr': vslam.Slam.LoopClosureMode.VPR,
-    }
-    return str2loop_closure_mode_map[value]
+def str2odometry_mode(value: str) -> str:
+    """Convert an odometry mode spelling to its odometry.odometry_mode value."""
+    return _parameter_value(value, ODOMETRY_MODES, 'odometry.odometry_mode')
+
+
+def str2loop_closure_mode(value: str) -> str:
+    """Convert a loop closure mode spelling to its --loop_closure_mode value."""
+    return _parameter_value(value, LOOP_CLOSURE_MODES, '--loop_closure_mode')
 
 
 def to_distortion_model(distortion: str) -> vslam.Distortion.Model:

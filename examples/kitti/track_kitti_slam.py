@@ -162,17 +162,15 @@ for i in [0, 1]:
     cameras[i].focal = [intrinsics[i].diagonal()[0], intrinsics[i].diagonal()[1]]
 cameras[1].rig_from_camera.translation[0] = -intrinsics[1][0][3] / intrinsics[1][0][0]
 
-# Set Odometry and SLAM Configs and initialize the cuvslam tracker
-odom_cfg = cuvslam.Odometry.Config(
-    async_sba=not SLAM_SYNC_MODE,
-    enable_final_landmarks_export=True,
-    rectified_stereo_camera=True
-)
-slam_cfg = cuvslam.Slam.Config(sync_mode=SLAM_SYNC_MODE)
+# Set Odometry and SLAM parameters and initialize the cuvslam tracker; TRACKER_MODE sets odometry.sba.async and slam.reproduce_mode
+params = {
+    "odometry.enable_final_landmarks_export": True,
+    "odometry.sof.rectified_stereo_camera": True
+}
 if VPR_ENGINE:
-    slam_cfg.use_vpr = True
-    slam_cfg.vpr_settings = cuvslam.Slam.VprSettings(model_path=VPR_ENGINE)
-tracker = cuvslam.Tracker(cuvslam.Rig(cameras), TRACKER_MODE, odom_cfg, slam_cfg)
+    params["slam.vpr_options.enabled"] = True
+    params["slam.vpr_options.model_path"] = VPR_ENGINE
+tracker = cuvslam.Tracker(cuvslam.Rig(cameras), TRACKER_MODE, params)
 
 # Get timestamps from times.txt file
 timestamps = [
@@ -376,8 +374,7 @@ try:
     del loop_closure_poses
     del tracker
     del cameras
-    del odom_cfg
-    del slam_cfg
+    del params
 except Exception as e:
     print(f"Warning during cleanup: {e}")
 

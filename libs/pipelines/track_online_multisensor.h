@@ -118,9 +118,8 @@ private:
   std::unique_ptr<ImuFusionContext> imu_;
 
   // StateMachine settings. The inertial path forwards these to ImuFusionContext::finalize_frame
-  // every frame so that runtime updates from ApplyPersistentInternalParameters take immediate effect. Multisensor
-  // currently uses defaults; full ApplyPersistentInternalParameters wiring (via SolverPerFrameSettings) will be
-  // added when this solver is converted to the ISFMSolver interface.
+  // every frame. Multisensor uses its own defaults, so the odometry.sm.* parameters don't reach it yet; it will read
+  // the live odometry settings (via SolverPerFrameSettings) once this solver implements the ISFMSolver interface.
   StateMachineSettings sm_settings_;
 
   std::vector<camera::Observation> obs_vector_;

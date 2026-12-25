@@ -84,7 +84,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         readers = [EdexReader(sequence, stereo_edex=os.path.join(sequence, args.edex_filename))
                    for sequence in args.sequences]
-        builder = vslam.VprVocabularyBuilder(vslam.Slam.VprSettings(model_path=args.vpr_model_path))
+        builder = vslam.VprVocabularyBuilder({"slam.vpr_options.model_path": args.vpr_model_path})
         counts = fit_vocabulary(builder, readers, args.output)
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         parser.error(str(exc))

@@ -17,9 +17,11 @@
 
 #warning GravityCalc should be fixed
 #if 0
-#include "gflags/gflags.h"
+#include "params/command_line.h"
 
 #include <iostream>
+#include <optional>
+#include <string>
 
 #include "camera_rig_edex/camera_rig_edex.h"
 #include "common/environment.h"
@@ -27,17 +29,36 @@
 #include "imu/imu_sba_problem.h"
 #include "imu/inertial_optimization.h"
 #include "odometry/svo_config.h"
-#include "odometry/svo_config_gflags.h"
 
 
-DEFINE_string(sequence, "euroc/V2_03_difficult", "Sequence name");
+namespace {
 
-DEFINE_int32(end_frame, -1, "End frame");
-DEFINE_double(gnd, 0.00016968, "Gyroscope noise density");
-DEFINE_double(grw, 0.000019393, "Gyroscope random walk");
-DEFINE_double(and, 0.002, "Accelerometer noise density");
-DEFINE_double(arw, 0.003, "Accelerometer random walk");
-DEFINE_double(freq, 200, "IMU frequency");
+struct Options {
+  std::string sequence = "euroc/V2_03_difficult";
+  int32_t end_frame = -1;
+  double gnd = 0.00016968;
+  double grw = 0.000019393;
+  double accelerometer_noise_density = 0.002;  // --and
+  double arw = 0.003;
+  double freq = 200;
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::sequence>("sequence").Doc("Sequence name"),
+    cuvslam::params::Field<&Options::end_frame>("end_frame").Doc("End frame"),
+    cuvslam::params::Field<&Options::gnd>("gnd").Doc("Gyroscope noise density"),
+    cuvslam::params::Field<&Options::grw>("grw").Doc("Gyroscope random walk"),
+    cuvslam::params::Field<&Options::accelerometer_noise_density>("and").Doc("Accelerometer noise density"),
+    cuvslam::params::Field<&Options::arw>("arw").Doc("Accelerometer random walk"),
+    cuvslam::params::Field<&Options::freq>("freq").Doc("IMU frequency"),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
+
+
 
 using namespace cuvslam;
 
@@ -94,13 +115,16 @@ bool loadPoses(const std::string& file_name, Isometry3TVector& poses)
 
 int main(int argC, char** ppArgV) {
     std::vector<char *> all_args(ppArgV, ppArgV + argC);
-    gflags::ParseCommandLineFlags(&argC, &ppArgV, true);
+    if (const std::optional<int> exit_code = cuvslam::params::ParseCommandLine(
+            argC, ppArgV, "Usage: gravity_calc --sequence NAME [options]", kOptionsFields, &g_options)) {
+        return *exit_code;
+    }
     std::string cfgFolder = Environment::GetVar(Environment::CUVSLAM_DATASETS);
 
     if (!IsPathEndWithSlash(cfgFolder)) {
         cfgFolder += "/";
     }
-    std::string sequence_path = cfgFolder + FLAGS_sequence;
+    std::string sequence_path = cfgFolder + g_options.sequence;
     if (!IsPathEndWithSlash(sequence_path)) {
         sequence_path += "/";
     }
@@ -126,11 +150,11 @@ int main(int argC, char** ppArgV) {
 
     const imu::ImuCalibration calib {
         f.m_imu.transform,
-        static_cast<float>(FLAGS_gnd),
-        static_cast<float>(FLAGS_grw),
-        static_cast<float>(FLAGS_and),
-        static_cast<float>(FLAGS_arw),
-        static_cast<float>(FLAGS_freq)
+        static_cast<float>(g_options.gnd),
+        static_cast<float>(g_options.grw),
+        static_cast<float>(g_options.accelerometer_noise_density),
+        static_cast<float>(g_options.arw),
+        static_cast<float>(g_options.freq)
     };
 
 
@@ -156,8 +180,8 @@ int main(int argC, char** ppArgV) {
 
     int pose_id = 0;
     while (true) {
-        if (FLAGS_end_frame > 0) {
-            if (pose_id >= FLAGS_end_frame) {
+        if (g_options.end_frame > 0) {
+            if (pose_id >= g_options.end_frame) {
                 break;
             }
         }

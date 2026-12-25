@@ -8,7 +8,7 @@ Users who call **LocalizeInMap** must provide:
 
 - Image(s)
 - Timestamp (`timestamp_ns` on the call, aligned with the images)
-- Prior 3D pose (`guess_pose`), or none with `Config::use_vpr`: place recognition then proposes the poses to verify
+- Prior 3D pose (`guess_pose`), or none with `slam.vpr_options.enabled`: place recognition then proposes the poses to verify
   (see [place_recognition.md](place_recognition.md))
 
 ## API
@@ -18,7 +18,7 @@ Users who call **LocalizeInMap** must provide:
  * Process tracking results from `Odometry::Track`.
  * This should be called after each successful tracking.
  * @param[in] state Odometry state containing all tracking data
- * @param[in] gt_pose Optional ground truth pose. Should be provided if `gt_align_mode` is enabled,
+ * @param[in] gt_pose Optional ground truth pose. Should be provided if `slam.gt_align_mode` is enabled,
  *                    otherwise should be nullptr.
  * @see `Odometry::Track`
  * @throws std::invalid_argument if `gt_pose` is passed incorrectly
@@ -37,10 +37,10 @@ Pose GetPose() const;
  * Save SLAM database (map) to folder asynchronously.
  * This folder will be created if it does not exist.
  * Contents of the folder will be overwritten.
- * Fails while the session writes its map in place (`Config::map_path`, or `LocalizeInMap` with `attach`):
+ * Fails while the session writes its map in place (`slam.map_path`, or `LocalizeInMap` with `attach`):
  * FlushMap() saves it there. Also fails for the folder of a map that `LocalizeInMap` loaded and the folders that
  * contain it.
- * The saved map includes the place recognition map when `Config::use_vpr` is set.
+ * The saved map includes the place recognition map when `slam.vpr_options.enabled` is set.
  *
  * @param[in] folder_name Folder name where the SLAM database (map) will be saved
  * @param[in] callback    Callback function to be called when save is complete;
@@ -52,7 +52,7 @@ void SaveMap(const std::string_view& folder_name,
 
 ```cpp
 /**
- * Write all unsaved data of the map to its map file asynchronously: `Config::map_path`, or the folder that
+ * Write all unsaved data of the map to its map file asynchronously: `slam.map_path`, or the folder that
  * `LocalizeInMap` attached. The file then holds the whole map, and mapping goes on as before. Fails without one.
  *
  * @param[in] callback Callback function to be called when flush is complete;
@@ -69,13 +69,13 @@ using LocalizeFinishCB = std::function<void(const Result<Pose>& result)>;
 /**
  * Localize in the existing database (map).
  *
- * If `Config.sync_mode` is false, the request is queued for the background SLAM thread;
+ * If `slam.reproduce_mode` is false, the request is queued for the background SLAM thread;
  * callbacks run when localization finishes (possibly on a thread other than the caller's).
- * If `Config.sync_mode` is true, localization runs before this call returns.
+ * If `slam.reproduce_mode` is true, localization runs before this call returns.
  *
  * Finds the rig pose in the saved map. If successful, replaces the current map with the saved one.
- * Without `guess_pose`, it needs `Config::use_vpr` and a map saved with it.
- * Fails if the map has more nodes than `Config::max_map_size` (0: no limit), and for the folder of the map file
+ * Without `guess_pose`, it needs `slam.vpr_options.enabled` and a map saved with it.
+ * Fails if the map has more nodes than `slam.max_pose_graph_nodes` (0: no limit), and for the folder of the map file
  * this session writes; FlushMap() saves that one.
  *
  * @param[in] folder_name  Folder containing the saved SLAM map (database)
@@ -87,7 +87,7 @@ using LocalizeFinishCB = std::function<void(const Result<Pose>& result)>;
  * @param[in] start_cb     Called when localization starts; may run on another thread
  * @param[in] finish_cb    Called when localization completes; may run on another thread
  * @param[in] attach       On success, the session writes its map into `folder_name` from then on, as with
- *                         `Config::map_path`: FlushMap() saves it there, SaveMap() fails, and destroying Slam
+ *                         `slam.map_path`: FlushMap() saves it there, SaveMap() fails, and destroying Slam
  *                         writes it there. The folder holds a whole map only after that. Nothing else may open
  *                         the folder while it is attached.
  */
@@ -103,7 +103,7 @@ void LocalizeInMap(std::string_view folder_name, int64_t timestamp_ns, const Pos
 Current functionality is minimal, solid, bug-free, and well-tested:
 
 * No external global localizer (no GPS, no `slam.SetPose`); the built-in one is place recognition: `LocalizeInMap`
-  without a prior (`Config::use_vpr`).
+  without a prior (`slam.vpr_options.enabled`).
 * No automatic recovery after tracking loss: reinitialize cuVSLAM, then `LocalizeInMap`, without a prior if there is
   none.
 * No user-provided tracking-lost detection.
@@ -134,7 +134,7 @@ map is applied, the first `GetPose` following the next `Track` returns the real 
 
 The user supplies a localization image + timestamp + prior (if any) for the “current” moment (e.g. timestamp =
 3 min). Even if loading takes time (e.g. 10 s), poses over that interval are reconciled to the localized pose at that
-timestamp, as long as `Config::retention_time_ms` (5 s by default) covers the load. Poses before that timestamp are
+timestamp, as long as `slam.retention_time_ms` (5 s by default) covers the load. Poses before that timestamp are
 not corrected.
 
 **Ten minutes later another map load — what is expected?**

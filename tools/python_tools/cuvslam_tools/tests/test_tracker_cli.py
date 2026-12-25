@@ -59,7 +59,7 @@ class TestTrackerCli(unittest.TestCase):
 
         self.assertEqual(cm.exception.code, 0)
 
-    def test_tracker_parser_keeps_binding_enums_as_strings_until_tracking(self):
+    def test_tracker_parser_gives_the_parameter_values_of_the_modes(self):
         parser = _tracker_parser()
 
         args = parser.parse_args([])
@@ -171,6 +171,13 @@ class TestTrackerCli(unittest.TestCase):
 
             cli.validate_loop_closure_arguments(parser, args)  # parser.error() would raise SystemExit
 
+    def test_a_profile_or_set_can_turn_place_recognition_on(self):
+        parser = _tracker_parser()
+        args = parser.parse_args(["--use_slam", "true", "--loop_closure_mode", "vpr",
+                                  "--set", "slam.vpr_options.enabled=true"])
+
+        cli.validate_loop_closure_arguments(parser, args)  # parser.error() would raise SystemExit
+
     def test_loop_closure_flags_without_slam_fail_before_tracking(self):
         for flags in (["--loop_closure_mode", "vpr", "--use_vpr", "true"], ["--use_vpr", "true"]):
             with self.subTest(flags=flags):
@@ -186,7 +193,7 @@ class TestTrackerCli(unittest.TestCase):
         stderr = io.StringIO()
         with tempfile.NamedTemporaryFile(suffix=".engine") as model, \
                 mock.patch.dict(sys.modules, {"cuvslam_tools.tracker.runner": runner}), \
-                mock.patch.object(cli, "_normalize_tracker_binding_args"), contextlib.redirect_stderr(stderr):
+                contextlib.redirect_stderr(stderr):
             with self.assertRaises(SystemExit) as cm:
                 cli.main(["--dataset", "seq", "--use_slam", "true", "--loop_closure_mode", "vpr",
                           "--use_vpr", "true", "--vpr_model_path", model.name])
@@ -213,6 +220,115 @@ class TestTrackerCli(unittest.TestCase):
         choices = parser._option_string_actions["--odometry_mode"].choices
 
         self.assertEqual(set(choices), set(dataset_registry.ODOMETRY_MODES))
+
+    def test_help_params_lists_the_parameters_without_the_required_options(self):
+        # The reporter requires --test_config, which --help-params must not need, as --help does not.
+        vslam = types.ModuleType("cuvslam")
+        vslam.param_help = mock.Mock(return_value="odometry.sof.num_desired_tracks (int)")
+        parser = argparse.ArgumentParser(prog="cuvslam_reporter")
+        parser.add_argument("--test_config", required=True)
+        cli.add_tracker_arguments(parser)
+        stdout = io.StringIO()
+        with mock.patch.dict(sys.modules, {"cuvslam": vslam}), contextlib.redirect_stdout(stdout):
+            with self.assertRaises(SystemExit) as cm:
+                parser.parse_args(["--help-params", "odometry.sof"])
+
+        self.assertEqual(cm.exception.code, 0)
+        vslam.param_help.assert_called_once_with("odometry.sof")
+        self.assertIn("odometry.sof.num_desired_tracks", stdout.getvalue())
+
+
+class TestTrackerParams(unittest.TestCase):
+    def test_flags_set_the_odometry_parameters_of_the_same_name(self):
+        args = _tracker_parser().parse_args(["--use_gpu", "false", "--multicam_mode", "moderate",
+                                             "--rectified_stereo_camera", "true", "--max_frame_delta_s", "0.2"])
+
+        async_sba, params = cli.tracker_params(args)
+
+        self.assertFalse(async_sba)
+        self.assertEqual(params["odometry.odometry_mode"], "multicamera")
+        self.assertEqual(params["odometry.sof.multicam_mode"], "moderate")
+        self.assertFalse(params["odometry.use_gpu"])
+        self.assertTrue(params["odometry.sof.rectified_stereo_camera"])
+        self.assertEqual(params["odometry.max_frame_delta_s"], 0.2)
+        self.assertFalse(params["odometry.enable_observations_export"])
+        # The tracker mode sets them; odometry-only runs get no SLAM parameters.
+        self.assertNotIn("odometry.sba.async", params)
+        self.assertFalse([key for key in params if key.startswith("slam.")])
+
+    def test_files_and_set_win_over_the_flags(self):
+        args = _tracker_parser().parse_args(["--use_gpu", "true", "--async_sba", "false"])
+
+        async_sba, params = cli.tracker_params(args, {"odometry.use_gpu": False, "odometry.sba.async": True,
+                                                      "odometry.sof.num_desired_tracks": 600})
+
+        self.assertTrue(async_sba, "odometry.sba.async picks the realtime mode")
+        self.assertFalse(params["odometry.use_gpu"])
+        self.assertEqual(params["odometry.sof.num_desired_tracks"], 600)
+        self.assertNotIn("odometry.sba.async", params)
+
+    def test_slam_flags_set_the_slam_parameters(self):
+        with tempfile.NamedTemporaryFile(suffix=".engine") as model:
+            args = _tracker_parser().parse_args([
+                "--use_slam", "true", "--use_gpu", "false", "--loop_closure_mode", "VPR", "--use_vpr", "true",
+                "--vpr_model_path", model.name, "--max_map_size", "0", "--visualize_rerun"])
+
+        async_sba, params = cli.tracker_params(args)
+
+        self.assertFalse(async_sba)
+        self.assertFalse(params["slam.use_gpu"], "SLAM follows --use_gpu")
+        self.assertEqual(params["slam.loop_closure_solver_type"], "vpr")
+        self.assertTrue(params["slam.vpr_options.enabled"])
+        self.assertEqual(params["slam.vpr_options.model_path"], model.name)
+        self.assertEqual(params["slam.max_pose_graph_nodes"], 0)
+        self.assertTrue(params["slam.enable_reading_internals"])
+        self.assertNotIn("slam.reproduce_mode", params)
+
+    def test_slam_default_map_size_is_left_to_slam(self):
+        args = _tracker_parser().parse_args(["--use_slam", "true"])
+
+        self.assertNotIn("slam.max_pose_graph_nodes", cli.tracker_params(args)[1])
+
+    def test_sync_slam_has_to_be_the_opposite_of_async_sba(self):
+        for flags, file_params in ((["--async_sba", "true"], {}),
+                                   (["--async_sba", "false", "--sync_slam", "false"], {}),
+                                   ([], {"odometry.sba.async": True})):
+            with self.subTest(flags=flags, file_params=file_params):
+                args = _tracker_parser().parse_args(["--use_slam", "true", *flags])
+
+                with self.assertRaisesRegex(ValueError, "opposite"):
+                    cli.tracker_params(args, file_params)
+
+        args = _tracker_parser().parse_args(["--use_slam", "true"])
+        self.assertTrue(cli.tracker_params(args, {"odometry.sba.async": True, "slam.reproduce_mode": False})[0])
+        # Without SLAM, --sync_slam does not matter.
+        self.assertTrue(cli.tracker_params(_tracker_parser().parse_args(["--async_sba", "true"]))[0])
+
+    def test_rgbd_takes_the_depth_camera_of_stereo_edex(self):
+        args = _tracker_parser().parse_args(["--odometry_mode", "rgbd"])
+        with self.assertRaisesRegex(ValueError, "depth_camera_id"):
+            cli.tracker_params(args)
+
+        args.depth_camera_id = 1
+        args.depth_scale_factor = 5000.0
+        params = cli.tracker_params(args)[1]
+
+        self.assertEqual(params["odometry.rgbd_settings.depth_camera_id"], 1)
+        self.assertEqual(params["odometry.rgbd_settings.depth_scale_factor"], 5000.0)
+        self.assertFalse(params["odometry.rgbd_settings.enable_depth_stereo_tracking"])
+        self.assertFalse([key for key in params if key.startswith("odometry.multisensor_settings.")])
+
+    def test_a_mode_set_in_the_files_picks_the_depth_parameters(self):
+        args = _tracker_parser().parse_args([])
+        args.depth_camera_ids = (0, 2)
+
+        params = cli.tracker_params(args, {"odometry.odometry_mode": "multisensor"})[1]
+
+        self.assertEqual(params["odometry.odometry_mode"], "multisensor")
+        self.assertEqual(params["odometry.multisensor_settings.depth_camera_ids"], [0, 2])
+        self.assertEqual(params["odometry.multisensor_settings.depth_scale_factor"], 1.0)
+        self.assertNotIn("odometry.multisensor_settings.enable_depth_stereo_tracking", params,
+                         "Multisensor keeps its default of True")
 
 
 if __name__ == "__main__":

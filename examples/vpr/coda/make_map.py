@@ -15,13 +15,12 @@
 """Step 2: maps CODa sequence 0 with place recognition and saves the map."""
 
 import cuvslam as vslam
-from vpr_utils import MAP_PATH, coda_frames, slam_config
+from vpr_utils import MAP_PATH, coda_frames, slam_params
 
 rig, frames = coda_frames(0)
 # Offline: bundle adjustment and SLAM run in this thread, so every frame is mapped however fast it is read
 tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryWithSlamOffline,
-                        vslam.Odometry.Config(rectified_stereo_camera=True, async_sba=False),
-                        slam_config(sync_mode=True))
+                        {'odometry.sof.rectified_stereo_camera': True, **slam_params()})
 print('Mapping CODa sequence 0')
 for timestamp, images in frames:
     tracker.track(timestamp, images)

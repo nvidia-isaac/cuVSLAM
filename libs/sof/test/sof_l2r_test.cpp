@@ -108,7 +108,7 @@ size_t TrackL2R(sof::Implementation implementation, [[maybe_unused]] const std::
   const CameraId secondary_id = fig.secondary_cameras(primary_id).front();
 
   const sof::Settings sof_settings;
-  constexpr odom::KeyFrameSettings kf_settings;
+  const odom::KeyFrameSettings kf_settings;
   const std::unique_ptr<sof::IMultiSOF> multi_sof =
       CreateMultiSOF(implementation, rig, fig, nullptr, sof_settings, kf_settings);
 
@@ -129,16 +129,11 @@ size_t TrackL2R(sof::Implementation implementation, [[maybe_unused]] const std::
     curr_images[cam]->set_image_meta(metas[cam]);
   }
 
-  odom::TrackPerFrameSettings per_frame;
-  per_frame.sof = sof_settings;
-  per_frame.kf = kf_settings;
-
   // First frame is a keyframe: features are detected in the primary camera and the L2R scan runs.
   const sof::Images prev_images(sources.size(), nullptr);
   sof::MulticamObservations observations(rig.num_cameras);
   sof::FrameState state = sof::FrameState::None;
-  multi_sof->trackNextFrame(sources, curr_images, prev_images, masks, Isometry3T::Identity(), observations, state,
-                            per_frame);
+  multi_sof->trackNextFrame(sources, curr_images, prev_images, masks, Isometry3T::Identity(), observations, state);
 
   RERUN(LogMatches, name, sources, metas, rig, primary_id, secondary_id, observations);
 

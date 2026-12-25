@@ -34,13 +34,11 @@ protected:
     camera.focal = {320.0f, 320.0f};
     camera.principal = {320.0f, 240.0f};
     rig.cameras.push_back(camera);
-    cfg = cuvslam::Odometry::Config{};
-    odometry = std::make_unique<cuvslam::Odometry>(rig, cfg);
+    odometry = std::make_unique<cuvslam::Odometry>(rig);
     timestamp = 1000;
   }
 
   cuvslam::Rig rig;
-  cuvslam::Odometry::Config cfg;
   std::unique_ptr<cuvslam::Odometry> odometry;
   int64_t timestamp;
 };
@@ -123,9 +121,7 @@ TEST_F(TestImageFormat, AcceptsGpuMemoryWhenTrackingOnGpu) {
 // A CPU tracker dereferences the pixel pointer itself, so a device address would be read as host
 // memory. The combination has to be refused instead of producing garbage deeper in the pipeline.
 TEST_F(TestImageFormat, RejectsGpuMemoryWhenTrackingOnCpu) {
-  cuvslam::Odometry::Config cpu_cfg;
-  cpu_cfg.use_gpu = false;
-  cuvslam::Odometry cpu_odometry{rig, cpu_cfg};
+  cuvslam::Odometry cpu_odometry{rig, {{"odometry.use_gpu", "false"}}};
 
   cuvslam::cuda::GPUOnlyArray<uint8_t> gpu_pixels(480 * 640);
   CUDA_CHECK(cudaMemset(gpu_pixels.ptr(), 0, gpu_pixels.size()));

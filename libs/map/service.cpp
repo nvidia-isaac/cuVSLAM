@@ -88,8 +88,7 @@ void ServiceBase::run() {
       // inputs_ready_ = true again, so the loop will re-enter service_task()
       // for that keyframe rather than silently dropping it.
       inputs_ready_ = false;
-      on_task_start();  // snapshot pending state while lock is held
-    }                   // lock released before service_task()
+    }  // lock released before service_task()
 
     service_task();
   }

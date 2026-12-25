@@ -352,6 +352,12 @@ bool VisualICP::solve(Isometry3T& rig_from_world, Matrix6T& static_info_exp,
   bool status = true;
 
   if (depth_info) {
+    if (level < settings.min_scale_level) {
+      // No level runs, so the pose would be reported as tracked without being estimated.
+      TraceError("ICP has no pyramid level to run: min_scale_level %d is above the coarsest level %d",
+                 settings.min_scale_level, level);
+      return false;
+    }
     while (level >= settings.min_scale_level) {
       status = solve_level(rig_from_world, static_info_exp, level, settings, depth_info, cam_from_rig);
       level--;

@@ -16,14 +16,29 @@
  */
 
 #include <iostream>
+#include <optional>
+#include <string>
 
-#include "gflags/gflags.h"
 #include "opencv2/opencv.hpp"
+#include "params/command_line.h"
 
 #include "camera/camera.h"
 #include "edex/edex.h"
 
-DEFINE_int32(camera, 0, "Camera number (only for input image)");
+namespace {
+
+struct Options {
+  int32_t camera = 0;
+};
+
+inline constexpr cuvslam::params::FieldInfo kOptionsFields[] = {
+    cuvslam::params::Field<&Options::camera>("camera").Doc("Camera number (only for input image)"),
+};
+static_assert(cuvslam::params::FieldCount<Options>() == std::size(kOptionsFields));
+
+Options g_options;
+
+}  // namespace
 
 using namespace cuvslam;
 
@@ -69,22 +84,26 @@ int main(int argc, char** argv) {
       "Usage: <input_image> <input_edex> <output_image> [<output_edex>]\n"
       "If output_edex is not set, input intrinsics and pinhole camera model are used for output.\n"
       "Otherwise camera 0 from output_edex is always used."};
-  gflags::SetUsageMessage(usage);
-  gflags::ParseCommandLineFlags(&argc, &argv, /*remove flags = */ true);
+  cuvslam::params::CommandLine command_line;
+  if (const std::optional<int> exit_code =
+          cuvslam::params::ParseCommandLine(argc, argv, usage, kOptionsFields, &g_options, &command_line)) {
+    return *exit_code;
+  }
+  const std::vector<std::string>& arguments = command_line.arguments;
 
-  CheckCondition(4 <= argc && argc <= 5, "Wrong number of arguments.\n" + usage);
-  std::string input_image = argv[1];
-  std::string input_edex = argv[2];
-  std::string output_image = argv[3];
-  std::string output_edex = argc > 4 ? argv[4] : "";
+  CheckCondition(3 <= arguments.size() && arguments.size() <= 4, "Wrong number of arguments.\n" + usage);
+  std::string input_image = arguments[0];
+  std::string input_edex = arguments[1];
+  std::string output_image = arguments[2];
+  std::string output_edex = arguments.size() > 3 ? arguments[3] : "";
 
   edex::Intrinsics input_intr;
   {
     edex::EdexFile edex;
     CheckCondition(edex.read(input_edex), "Can't read " + input_edex);
-    CheckCondition(0 <= FLAGS_camera && FLAGS_camera < static_cast<intptr_t>(edex.cameras_.size()),
+    CheckCondition(0 <= g_options.camera && g_options.camera < static_cast<intptr_t>(edex.cameras_.size()),
                    "No such camera in " + input_edex);
-    input_intr = edex.cameras_[FLAGS_camera].intrinsics;
+    input_intr = edex.cameras_[g_options.camera].intrinsics;
   }
 
   edex::Intrinsics output_intr;

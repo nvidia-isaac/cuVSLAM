@@ -46,16 +46,92 @@ def _normalized_path(path: str) -> Path:
     return Path(path).expanduser().resolve(strict=False)
 
 
-def _normalize_tracker_binding_args(args: argparse.Namespace) -> None:
-    """Convert pure-Python parser values into cuVSLAM binding enum values."""
-    from cuvslam_tools.tracker import conversions as conv
+class _HelpParamsAction(argparse.Action):
+    """List the cuVSLAM parameters and exit, as --help does, so no required option has to be given."""
 
-    if isinstance(args.multicam_mode, str):
-        args.multicam_mode = conv.str2multicam_mode(args.multicam_mode)
-    if isinstance(args.odometry_mode, str):
-        args.odometry_mode = conv.str2odometry_mode(args.odometry_mode)
-    if isinstance(getattr(args, 'loop_closure_mode', None), str):
-        args.loop_closure_mode = conv.str2loop_closure_mode(args.loop_closure_mode)
+    def __call__(self, parser, namespace, values, option_string=None):
+        try:
+            import cuvslam
+        except ImportError:
+            parser.error(f"{option_string} requires the cuVSLAM Python binding to be installed")
+        print(cuvslam.param_help(values))
+        parser.exit()
+
+
+# Tracker flags and the odometry parameters they set.
+_ODOMETRY_FLAGS = {
+    'odometry_mode': 'odometry.odometry_mode',
+    'multicam_mode': 'odometry.sof.multicam_mode',
+    'use_gpu': 'odometry.use_gpu',
+    'async_sba': 'odometry.sba.async',
+    'use_motion_model': 'odometry.use_prediction',
+    'use_denoising': 'odometry.sof.box3_prefilter',
+    'rectified_stereo_camera': 'odometry.sof.rectified_stereo_camera',
+    'enable_observations_export': 'odometry.enable_observations_export',
+    'enable_landmarks_export': 'odometry.enable_landmarks_export',
+    'enable_final_landmarks_export': 'odometry.enable_final_landmarks_export',
+    'max_frame_delta_s': 'odometry.max_frame_delta_s',
+    'debug_dump_directory': 'odometry.debug_dump_directory',
+    'debug_imu_mode': 'odometry.debug_imu_mode',
+}
+
+# The slam.loop_closure_solver_type value of each --loop_closure_mode.
+LOOP_CLOSURE_SOLVER_TYPES = {'lsi': 'two_steps_easy', 'vpr': 'vpr'}
+
+
+def _flag_params(args: argparse.Namespace, odometry_mode: str) -> dict[str, Any]:
+    """Return the cuVSLAM parameters the tracker flags set, such as odometry.use_gpu for --use_gpu."""
+    params = {key: getattr(args, flag) for flag, key in _ODOMETRY_FLAGS.items() if hasattr(args, flag)}
+    # The depth_* attributes hold what track() reads from stereo.edex.
+    if odometry_mode == 'rgbd':
+        if getattr(args, 'depth_camera_id', None) is not None:
+            params['odometry.rgbd_settings.depth_camera_id'] = args.depth_camera_id
+        params['odometry.rgbd_settings.depth_scale_factor'] = getattr(args, 'depth_scale_factor', 1.0)
+        params['odometry.rgbd_settings.enable_depth_stereo_tracking'] = getattr(
+            args, 'enable_depth_stereo_tracking', False)
+    elif odometry_mode == 'multisensor':
+        # An empty list is valid: Multisensor also takes a rig without depth cameras
+        # as long as one camera pair has overlapping fields of view.
+        params['odometry.multisensor_settings.depth_camera_ids'] = list(getattr(args, 'depth_camera_ids', None) or [])
+        params['odometry.multisensor_settings.depth_scale_factor'] = getattr(args, 'depth_scale_factor', 1.0)
+    if getattr(args, 'use_slam', False):
+        params['slam.use_gpu'] = getattr(args, 'use_gpu', True)
+        params['slam.reproduce_mode'] = getattr(args, 'sync_slam', True)
+        params['slam.vpr_options.enabled'] = getattr(args, 'use_vpr', False)
+        params['slam.vpr_options.model_path'] = getattr(args, 'vpr_model_path', '')
+        params['slam.vpr_options.vocabulary_path'] = getattr(args, 'vpr_vocabulary_path', '')
+        params['slam.loop_closure_solver_type'] = LOOP_CLOSURE_SOLVER_TYPES[getattr(args, 'loop_closure_mode', 'lsi')]
+        if getattr(args, 'max_map_size', None) is not None:
+            params['slam.max_pose_graph_nodes'] = args.max_map_size
+        if getattr(args, 'visualize_rerun', False):
+            params['slam.enable_reading_internals'] = True
+    return params
+
+
+def tracker_params(args: argparse.Namespace, file_params: Optional[dict] = None) -> tuple[bool, dict[str, Any]]:
+    """Return odometry.sba.async, which picks the tracker mode, and the other parameters of a tracker run.
+
+    The flags set the parameters of the same name; ``file_params``, the EDEX header's ``"params"`` object, the
+    profiles and ``--set`` as cuvslam.resolve_params merges them, apply after them, so they win. The tracker mode
+    sets odometry.sba.async and slam.reproduce_mode, so neither is returned among the parameters.
+
+    Raises:
+        ValueError: If SLAM runs and slam.reproduce_mode is not the opposite of odometry.sba.async, or RGBD odometry
+            has no depth camera.
+    """
+    file_params = file_params or {}
+    odometry_mode = file_params.get('odometry.odometry_mode', getattr(args, 'odometry_mode', None))
+    params = {**_flag_params(args, odometry_mode), **file_params}
+    async_sba = params.pop('odometry.sba.async', False)
+    sync_mode = params.pop('slam.reproduce_mode', not async_sba)
+    if getattr(args, 'use_slam', False) and sync_mode == async_sba:
+        raise ValueError("slam.reproduce_mode, which --sync_slam sets, must be the opposite of odometry.sba.async, which "
+                         "--async_sba sets: offline SLAM runs both in the calling thread, realtime SLAM in the "
+                         "background")
+    if odometry_mode == 'rgbd' and 'odometry.rgbd_settings.depth_camera_id' not in params:
+        raise ValueError("RGBD mode is enabled but 'depth_camera_id' is not provided. "
+                         "This parameter must be specified in the stereo.edex configuration file.")
+    return async_sba, params
 
 
 def add_tracker_arguments(parser: argparse.ArgumentParser) -> None:
@@ -87,7 +163,7 @@ def add_tracker_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--print_config",
         action="store_true",
-        help="Print the complete odometry and SLAM configurations.",
+        help="Print the tracker mode and every odometry and SLAM parameter in effect.",
     )
     parser.add_argument(
         "--visualize_rerun",
@@ -236,6 +312,17 @@ def add_tracker_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Cache PNG images as .png.tga sidecar files while loading EDEX datasets.",
     )
+    # The parameter options of every cuVSLAM tool, as cuvslam.utils.add_param_arguments adds them. They are spelled
+    # out here so that parsing works without the binding installed. The flags above set the parameters of the same
+    # name; the EDEX header's "params" object, the profiles and --set apply after them.
+    params = parser.add_argument_group("cuVSLAM parameters")
+    params.add_argument("--profile", action="append", default=[], metavar="FILE",
+                        help="JSON profile of parameter values, flat or nested; repeatable, applied in order")
+    params.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                        help="Parameter value, such as odometry.sof.num_desired_tracks=600; repeatable, applied "
+                        "after the profiles")
+    params.add_argument("--help-params", action=_HelpParamsAction, nargs="?", const="", default=None,
+                        metavar="SUBTREE", help="List the parameters, or those whose keys start with SUBTREE, and exit")
 
 
 def add_loop_closure_arguments(parser: argparse.ArgumentParser) -> None:
@@ -279,9 +366,12 @@ def add_loop_closure_arguments(parser: argparse.ArgumentParser) -> None:
 def validate_loop_closure_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace,
                                     require_use_slam: bool = True) -> None:
     """Reject unusable loop closure flags with parser.error() before tracking starts."""
-    if args.loop_closure_mode == "vpr" and not args.use_vpr:
+    # A profile or --set can turn place recognition on with slam.vpr_options.enabled; SLAM then checks the parameters
+    # in effect.
+    params_may_enable_vpr = bool(getattr(args, "profile", None) or getattr(args, "set", None))
+    if args.loop_closure_mode == "vpr" and not args.use_vpr and not params_may_enable_vpr:
         parser.error("--loop_closure_mode vpr needs place recognition; set --use_vpr true")
-    if args.vpr_vocabulary_path and not args.use_vpr:
+    if args.vpr_vocabulary_path and not args.use_vpr and not params_may_enable_vpr:
         parser.error("--vpr_vocabulary_path needs place recognition; set --use_vpr true")
     if require_use_slam and not args.use_slam and (args.loop_closure_mode != "lsi" or args.use_vpr):
         parser.error("--loop_closure_mode and --use_vpr only affect SLAM; add --use_slam true")
@@ -353,7 +443,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         raise
 
     try:
-        _normalize_tracker_binding_args(args)
         tracker_results = track(args)
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         parser.error(str(exc))

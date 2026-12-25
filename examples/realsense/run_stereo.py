@@ -61,18 +61,17 @@ def main() -> None:
     )
 
     # Configure tracker
-    odom_cfg = vslam.Odometry.Config(
-        async_sba=True,
-        enable_final_landmarks_export=True,
-        enable_observations_export=True,
-        rectified_stereo_camera=True
-    )
+    params = {
+        "odometry.enable_final_landmarks_export": True,
+        "odometry.enable_observations_export": True,
+        "odometry.sof.rectified_stereo_camera": True
+    }
 
     # Create rig using utility function
     rig = get_rs_stereo_rig(camera_params)
 
     # Initialize tracker and visualizer
-    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+    tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, params)
 
     # Get device product line for setting a supporting resolution
     pipeline_wrapper = rs.pipeline_wrapper(pipeline)

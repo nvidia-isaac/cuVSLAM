@@ -26,14 +26,13 @@
 #include "common/isometry.h"
 #include "common/types.h"
 #include "common/vector_3t.h"
+#include "params/field.h"
 #include "profiler/profiler.h"
 #include "profiler/profiler_enable.h"
 
 namespace cuvslam::pnp {
 
 struct PNPSettings {
-  PNPSettings() = default;
-
   static PNPSettings LCSettings();
   static PNPSettings SLAMRansacSettings();
   static PNPSettings InertialSettings();
@@ -55,6 +54,44 @@ struct PNPSettings {
 
   float cost_thresh = 0.6;
 };
+
+inline constexpr params::FieldInfo kPNPSettingsFields[] = {
+    params::Field<&PNPSettings::recalculate_cov>("recalculate_cov")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Whether to recompute the covariance matrix after a successful solve."),
+    params::Field<&PNPSettings::lambda>("lambda")
+        .Range(0, 1e6)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Levenberg-Marquardt damping factor."),
+    params::Field<&PNPSettings::huber>("huber")
+        .Range(0, 1e6)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Huber robustifier scale for reprojection residuals."),
+    params::Field<&PNPSettings::max_iteration>("max_iteration")
+        .Range(0, 1000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Maximum Levenberg-Marquardt solver iterations."),
+    params::Field<&PNPSettings::filter_new_observations>("filter_new_observations")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Whether to filter and sort observations to max_obs_per_camera, oldest tracks first."),
+    params::Field<&PNPSettings::max_obs_per_camera>("max_obs_per_camera")
+        .Range(1, 100000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Maximum observations fed to the solver per camera."),
+    params::Field<&PNPSettings::point_z_thresh>("point_z_thresh")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Minimum depth, in the camera frame, of a landmark the solver uses."),
+    params::Field<&PNPSettings::verbose>("verbose").Tier(params::Tier::kDeveloper).Doc("Logs solver details."),
+    params::Field<&PNPSettings::min_observations>("min_observations")
+        .Range(0, 100000)
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Minimum number of observations required to attempt a solve."),
+    params::Field<&PNPSettings::cost_thresh>("cost_thresh")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Absolute convergence threshold: a solve succeeds when the final cost is below it or below the initial "
+             "cost."),
+};
+static_assert(params::FieldCount<PNPSettings>() == std::size(kPNPSettingsFields));
 
 class PNPSolver {
 public:

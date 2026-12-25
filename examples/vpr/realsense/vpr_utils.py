@@ -29,11 +29,13 @@ REALSENSE_FPS = 30
 REALSENSE_WARMUP_FRAMES = 60
 
 
-def slam_config() -> vslam.Slam.Config:
-    """Returns the SLAM configuration of mapping and localizing: place recognition with the vocabulary of step 1."""
-    vpr_settings = vslam.Slam.VprSettings(model_path=ENGINE_PATH, vocabulary_path=VOCABULARY_PATH)
-    # max_map_size=0 keeps every keyframe: merging one away would also drop its place
-    return vslam.Slam.Config(use_vpr=True, vpr_settings=vpr_settings, max_map_size=0)
+def slam_params() -> dict:
+    """Returns the SLAM parameters of mapping and localizing: place recognition with the vocabulary of step 1."""
+    return {'slam.vpr_options.enabled': True,
+            'slam.vpr_options.model_path': ENGINE_PATH,
+            'slam.vpr_options.vocabulary_path': VOCABULARY_PATH,
+            # max_pose_graph_nodes=0 keeps every keyframe: merging one away would also drop its place
+            'slam.max_pose_graph_nodes': 0}
 
 
 def realsense_frames():

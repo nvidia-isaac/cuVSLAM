@@ -25,8 +25,6 @@
 #include <string>
 #include <thread>
 
-#include "gflags/gflags.h"
-
 #include "common/camera_id.h"
 #include "common/image_dropper.h"
 #include "common/include_json.h"
@@ -45,39 +43,6 @@
 #include "pipelines/visualizer.h"
 #include "profiler/profiler.h"
 #include "slam/async_slam/async_slam.h"
-
-DEFINE_bool(bobber, false, "Bobber: orient the camera by gravity vector");
-// DEFINE_int32(num_desired_tracks, 400, "Number of desired active tracks in left sof selector");
-DEFINE_double(max_fps, 10000, "Make a delay between the next image reading from the disk");
-
-DEFINE_int32(max_pose_graph_nodes, 300, "SLAM: limit of the node count in the pose graph");
-DEFINE_uint64(throttling_time_ms, 0, "SLAM: minimum time interval between loop closures");
-DEFINE_bool(slam_reproduce_mode, true, "slam reproduce mode: synced and nonrandom");
-DEFINE_string(slam_lcs, "two_steps_easy",
-              "[loop_closure_solver] Type of the loop closure solver = {dummy, simple, simple_point, two_steps_easy}");
-DEFINE_double(slam_cell_size, 0, "SLAM: cell size of the LSI");
-DEFINE_int32(slam_max_landmarks_in_cell, 100, "SLAM: limit of landmarks in the spatial index cell");
-DEFINE_double(slam_max_landmarks_distance, 100., "SLAM: limit of distance from camera to landmark");
-DEFINE_string(slam_copy_to_database, "",
-              "SLAM: do copy to this database finally or on frame. See 'slam_copy_on_frame'. Fails with "
-              "'slam_map_path', which is written in place");
-DEFINE_int32(slam_copy_on_frame, -1, "SLAM: do copy to database on this frame");
-DEFINE_bool(use_gpu, true, "Use GPU");
-DEFINE_int32(start_frame, 0, "Start frame index in sequence");
-DEFINE_int32(end_frame, -1, "End frame index in sequence");
-DEFINE_int32(slam_load_and_localize_on_frame, -1, "Load and localize in the specified frame");
-DEFINE_double(slam_load_and_localize_timestamp, -1, "Load and localize timestamp in seconds");
-DEFINE_bool(slam_planar_constraints, false, "SLAM: planar constraints");
-DEFINE_bool(enable_ground_integrator, false, "Enable postprocessing ground aligner");
-DEFINE_bool(slam_disable_pgo, false, "SLAM: disable pose graph optimization");
-DEFINE_string(slam_map_path, "",
-              "SLAM: if empty (default), map is kept in memory only,"
-              "else, map is synced to disk (LMDB) at this path");
-DEFINE_bool(print_memory_usage, false, "Print memory usage on runtime");
-DEFINE_bool(disable_full_dump, false, "Disable gather 2d and 3d observations for each frame");
-
-DEFINE_double(image_drop_rate, 0.0, "Image drop rate");
-DEFINE_string(image_drop_type, "steady", "Image dropping type: steady, normal, sticky");
 
 namespace cuvslam::launcher {
 
@@ -112,8 +77,11 @@ bool GetProcessMemoryUsage(int& rss_mb, int& cached_mb) {
 
 }  // namespace
 
-BaseLauncher::BaseLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings)
-    : cameraRig_(cameraRig), svo_settings_(svo_settings), last_frame_start_(std::chrono::steady_clock::now()) {
+BaseLauncher::BaseLauncher(ICameraRig& cameraRig, const Setup& setup)
+    : cameraRig_(cameraRig),
+      setup_(setup),
+      svo_settings_(setup.odometry),
+      last_frame_start_(std::chrono::steady_clock::now()) {
   if (cameraRig_.start() != ErrorCode::S_True) {
     throw std::runtime_error("Failed to start camera rig");
   }
@@ -134,33 +102,8 @@ BaseLauncher::BaseLauncher(ICameraRig& cameraRig, const odom::Settings& svo_sett
 }
 
 void BaseLauncher::SetupSlam() {
-  slam::LoopClosureSolverType loop_closure_solver_type;
-  if (std::string("dummy") == FLAGS_slam_lcs) {
-    loop_closure_solver_type = slam::LoopClosureSolverType::kDummy;
-  } else if (std::string("simple") == FLAGS_slam_lcs) {
-    loop_closure_solver_type = slam::LoopClosureSolverType::kSimple;
-  } else if (std::string("simple_point") == FLAGS_slam_lcs) {
-    loop_closure_solver_type = slam::LoopClosureSolverType::kSimplePoint;
-  } else if (std::string("two_steps_easy") == FLAGS_slam_lcs) {
-    loop_closure_solver_type = slam::LoopClosureSolverType::kTwoStepsEasy;
-  } else {
-    throw std::runtime_error(FLAGS_slam_lcs + " is unsupported loop closure type");
-  }
-
-  slam::AsyncSlamOptions options;
-  options.map_path = FLAGS_slam_map_path;
-  options.use_gpu = FLAGS_use_gpu;
-  options.reproduce_mode = FLAGS_slam_reproduce_mode;
+  slam::AsyncSlamOptions options = setup_.slam;
   options.pose_for_frame_required = true;
-  options.max_pose_graph_nodes = FLAGS_max_pose_graph_nodes;
-  options.pgo_options.type =
-      FLAGS_slam_disable_pgo ? slam::PoseGraphOptimizerType::Dummy : slam::PoseGraphOptimizerType::Simple;
-  options.loop_closure_solver_type = loop_closure_solver_type;
-  options.throttling_time_ms = FLAGS_throttling_time_ms;
-  options.spatial_index_options.cell_size = FLAGS_slam_cell_size;
-  options.spatial_index_options.max_landmarks_in_cell = FLAGS_slam_max_landmarks_in_cell;
-  options.max_landmarks_distance = FLAGS_slam_max_landmarks_distance;
-  options.planar_constraints = FLAGS_slam_planar_constraints;
   async_slam_ = std::make_unique<slam::AsyncSlam>(rig, slam_cameras_, options);
 }
 
@@ -183,17 +126,17 @@ bool BaseLauncher::getTrackTriangulationInFrame(const FrameId& frameId, const Tr
 }
 
 ErrorCode BaseLauncher::launch() {
-  SetupTracker(svo_settings_, FLAGS_use_gpu);
+  SetupTracker(svo_settings_, svo_settings_.use_gpu);
   {
-    // feed forward for FLAGS_start_frame times
-    if (FLAGS_start_frame != 0) {
+    // feed forward for setup_.options.start_frame times
+    if (setup_.options.start_frame != 0) {
       Sources curr_sources;
       Sources masks_sources;
       Metas curr_meta;
       DepthSources depth_sources;
-      for (int i = 0; i < FLAGS_start_frame; i++) {
+      for (int i = 0; i < setup_.options.start_frame; i++) {
         if (cameraRig_.getFrame(curr_sources, curr_meta, masks_sources, depth_sources) != ErrorCode::S_True) {
-          TraceError("Failed to feed forward to start_frame %d\n", FLAGS_start_frame);
+          TraceError("Failed to feed forward to start_frame %d\n", setup_.options.start_frame);
           return ErrorCode::E_Failure;
         }
       }
@@ -204,12 +147,12 @@ ErrorCode BaseLauncher::launch() {
   odom::GroundIntegrator ground_integrator(Isometry3T::Identity(), Isometry3T::Identity(), Isometry3T::Identity());
 
   std::random_device dev;
-  auto drop = CreateImageDropper(ParseImageDropperType(FLAGS_image_drop_type), std::mt19937{dev()});
+  auto drop = CreateImageDropper(ParseImageDropperType(setup_.options.image_drop_type), std::mt19937{dev()});
 
   while (true) {
     {  // fps throttling
       TRACE_EVENT ev_sleep = profiler_domain_.trace_event("sleep", 0x70FF70);
-      const auto min_duration = std::chrono::duration<double, std::ratio<1>>(1.0 / FLAGS_max_fps);
+      const auto min_duration = std::chrono::duration<double, std::ratio<1>>(1.0 / setup_.options.max_fps);
       const auto now = std::chrono::steady_clock::now();
       const auto elapsed = now - last_frame_start_;
 
@@ -255,7 +198,7 @@ ErrorCode BaseLauncher::launch() {
             ++num_depth_images;
           }
         }
-        image_manager_.init(curr_meta[0].shape, (rig.num_cameras - num_depth_images) * 4, FLAGS_use_gpu,
+        image_manager_.init(curr_meta[0].shape, (rig.num_cameras - num_depth_images) * 4, svo_settings_.use_gpu,
                             num_depth_images * 4);
       }
 
@@ -291,7 +234,7 @@ ErrorCode BaseLauncher::launch() {
         Sources sources(rig.num_cameras);
         sof::Images image_ptrs(rig.num_cameras, nullptr);
 
-        auto dropped_cams = drop->GetDroppedImages(FLAGS_image_drop_rate, rig.num_cameras);
+        auto dropped_cams = drop->GetDroppedImages(setup_.options.image_drop_rate, rig.num_cameras);
 
         for (CameraId cam_id = 0; cam_id < curr_sources.size(); ++cam_id) {
           if (curr_sources[cam_id].data == nullptr) {
@@ -317,7 +260,7 @@ ErrorCode BaseLauncher::launch() {
       }
 
       const FrameId frameId = curr_meta[0].frame_id;
-      if (FLAGS_print_memory_usage && frameId % 1000 == 0) {
+      if (setup_.options.print_memory_usage && frameId % 1000 == 0) {
         int rss_mb = -1, cached_mb = -1;
         if (GetProcessMemoryUsage(rss_mb, cached_mb)) {
           TraceMessage("frame %zu, resident %d mb, file_cache %d mb. Used (resident-file_cache) = %d mb", frameId,
@@ -326,7 +269,7 @@ ErrorCode BaseLauncher::launch() {
       }
       const int64_t timestamp_ns = curr_meta[0].timestamp;
       // if have end_frame
-      if (FLAGS_end_frame >= 0 && static_cast<int>(frameId) > FLAGS_end_frame) {
+      if (setup_.options.end_frame >= 0 && static_cast<int>(frameId) > setup_.options.end_frame) {
         break;
       }
       Matrix6T pose_info;
@@ -348,7 +291,7 @@ ErrorCode BaseLauncher::launch() {
       StopwatchScope sws_track_proc(sw_track_proc_);
 
       Isometry3T delta;  // doesn't need to be initialized
-      const bool solutionFound = launch_vo(delta, pose_info, per_frame_settings_);
+      const bool solutionFound = launch_vo(delta, pose_info);
       if (!solutionFound) {
         TraceError("Failed to solveNextFrame in frame %zu. Set pose delta to identity.", frameId);
         delta = Isometry3T::Identity();
@@ -358,7 +301,7 @@ ErrorCode BaseLauncher::launch() {
       RERUN(pipelines::logCameraPose, prev_abs_world_from_rig * rig.camera_from_rig[0].inverse(),
             pipelines::kCamera0Entity);
       Isometry3T abs_world_from_rig = prev_abs_world_from_rig;
-      if (FLAGS_enable_ground_integrator) {
+      if (setup_.options.enable_ground_integrator) {
         ground_integrator.AddNextPose(abs_world_from_rig);
         abs_world_from_rig = ground_integrator.GetPoseOnGround();
       }
@@ -389,7 +332,7 @@ ErrorCode BaseLauncher::launch() {
       //
       // Store tracking result
       //
-      if (!FLAGS_disable_full_dump) {
+      if (!setup_.options.disable_full_dump) {
         tracks2D_[frameId] = stat.tracks2d;  // copy array
         assert(abs_world_from_rig.matrix().allFinite());
         cameraSolved_[frameId] = abs_world_from_rig;
@@ -428,23 +371,23 @@ ErrorCode BaseLauncher::launch() {
     }
 
     // copy current state to database
-    if (!FLAGS_slam_copy_to_database.empty()) {
+    if (!setup_.options.slam_copy_to_database.empty()) {
       // on this frame?
-      if (FLAGS_slam_copy_on_frame >= 0 && FLAGS_slam_copy_on_frame == curr_meta[0].frame_number) {
-        async_slam_->CopyToDatabase(FLAGS_slam_copy_to_database);
+      if (setup_.options.slam_copy_on_frame >= 0 && setup_.options.slam_copy_on_frame == curr_meta[0].frame_number) {
+        async_slam_->CopyToDatabase(setup_.options.slam_copy_to_database);
       }
     }
 
     const CameraId default_camera = 0;
     if (default_camera < slam_images.size() && slam_images[default_camera] != nullptr &&
         default_camera < curr_meta.size() &&
-        FLAGS_slam_load_and_localize_on_frame == curr_meta[default_camera].frame_number) {
+        setup_.options.slam_load_and_localize_on_frame == curr_meta[default_camera].frame_number) {
       constexpr int64_t ns_from_second = 1000000000;  // 1.000.000.000
       const int64_t load_map_timestamp_ns =
-          FLAGS_slam_load_and_localize_timestamp > 0
-              ? static_cast<int64_t>(ns_from_second * FLAGS_slam_load_and_localize_timestamp)
+          setup_.options.slam_load_and_localize_timestamp > 0
+              ? static_cast<int64_t>(ns_from_second * setup_.options.slam_load_and_localize_timestamp)
               : slam_images[default_camera]->get_image_meta().timestamp;
-      LaunchLoadMapAndLocalize(*async_slam_, load_map_timestamp_ns, slam_images, FLAGS_use_gpu);
+      LaunchLoadMapAndLocalize(*async_slam_, load_map_timestamp_ns, slam_images, setup_.options, svo_settings_.use_gpu);
     }
   }
 
@@ -456,10 +399,10 @@ ErrorCode BaseLauncher::launch() {
 
   if (async_slam_) {
     // copy current state to database
-    if (!FLAGS_slam_copy_to_database.empty()) {
+    if (!setup_.options.slam_copy_to_database.empty()) {
       // on exit
-      if (FLAGS_slam_copy_on_frame < 0) {
-        async_slam_->CopyToDatabase(FLAGS_slam_copy_to_database);
+      if (setup_.options.slam_copy_on_frame < 0) {
+        async_slam_->CopyToDatabase(setup_.options.slam_copy_to_database);
       }
     }
   }

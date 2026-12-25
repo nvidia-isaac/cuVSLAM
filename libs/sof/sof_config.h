@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "camera/frustum_intersection_graph.h"
+#include "params/field.h"
+#include "params/param.h"
 
 #include "sof/selector_stereo.h"
 #include "sof/sof.h"
@@ -28,8 +30,8 @@
 namespace cuvslam::sof {
 
 struct Settings {
-  // number of tracks for left selection
-  int32_t num_desired_tracks = 450;
+  // number of tracks for left selection; dynamic, read once per frame
+  params::Param<int32_t> num_desired_tracks = 450;
 
   // left camera border to ignore in pixels
   int32_t border_top = 0;
@@ -44,22 +46,81 @@ struct Settings {
 
   TrackerType tracker = TrackerType::LK;
 
-  // left-to-right tracker (stereo only)
-  TrackerType lr_tracker = TrackerType::LK;
+  // left-to-right tracking along the horizontal line, between rectified cameras
+  bool rectified_stereo_camera = false;
 
   // Depth range (meters) sampled along the epipolar curve when generating LK initial guesses for
   // left-to-right (L2R) tracking. Used wherever MultiSOF tracks between overlapping camera pairs;
   // ignored by MonoSOF, which has no L2R stage.
   // Any negative value (e.g. -1) auto-detects from the pair baseline. See
-  // `Odometry::Config::min_depth` in the public API for the auto-detection anchors.
+  // `odometry.sof.min_depth` in the public API for the auto-detection anchors.
   float min_depth = -1.f;
   float max_depth = -1.f;
 
   SelectorStereoSettings feature_selection_settings;
 
-  camera::MulticameraMode multicam_mode = camera::MulticameraMode::Moderate;
+  camera::MulticameraMode multicam_mode = camera::MulticameraMode::Precision;
   camera::MulticamManualSetup multicam_setup;
 };
+
+inline constexpr params::EnumName kTrackerTypeNames[] = {
+    {"lk", static_cast<int64_t>(TrackerType::LK)},
+    {"klt", static_cast<int64_t>(TrackerType::KLT)},
+    {"lk_horizontal", static_cast<int64_t>(TrackerType::LKHorizontal)},
+    {"klt_horizontal", static_cast<int64_t>(TrackerType::KLTHorizontal)},
+};
+
+inline constexpr params::EnumName kMulticameraModeNames[] = {
+    {"performance", static_cast<int64_t>(camera::MulticameraMode::Performance)},
+    {"precision", static_cast<int64_t>(camera::MulticameraMode::Precision)},
+    {"moderate", static_cast<int64_t>(camera::MulticameraMode::Moderate)},
+};
+
+inline constexpr params::FieldInfo kSettingsFields[] = {
+    params::Field<&Settings::num_desired_tracks>("num_desired_tracks")
+        .Range(0, 100000)
+        .Recommended(200, 1000)
+        .Tier(params::Tier::kFineTunable)
+        .Effect("More tracks: more robust, slower.")
+        .Doc("Feature tracks kept alive in each primary camera."),
+    params::Derived<&Settings::border_top>("The rig camera's border_top."),
+    params::Derived<&Settings::border_bottom>("The rig camera's border_bottom."),
+    params::Derived<&Settings::border_left>("The rig camera's border_left."),
+    params::Derived<&Settings::border_right>("The rig camera's border_right."),
+    params::Field<&Settings::box3_prefilter>("box3_prefilter")
+        .Tier(params::Tier::kPublic)
+        .Doc("Denoises the images; off if they already passed a denoising filter."),
+    params::Field<&Settings::ransac_filter>("ransac_filter")
+        .Tier(params::Tier::kFineTunable)
+        .Doc("Rejects tracks that disagree with a RANSAC motion estimate."),
+    params::Field<&Settings::tracker>("tracker")
+        .Names(kTrackerTypeNames)
+        .Tier(params::Tier::kDeveloper)
+        .Doc("Feature tracker between frames."),
+    params::Field<&Settings::rectified_stereo_camera>("rectified_stereo_camera")
+        .Tier(params::Tier::kPublic)
+        .Doc("Tracks along the horizontal line between rectified cameras."),
+    params::Field<&Settings::min_depth>("min_depth")
+        .Unit("m")
+        .Tier(params::Tier::kPublic)
+        .Doc("Nearest depth searched when tracking between cameras; negative selects it from the baseline."),
+    params::Field<&Settings::max_depth>("max_depth")
+        .Unit("m")
+        .Tier(params::Tier::kPublic)
+        .Doc("Farthest depth searched when tracking between cameras; negative selects it from the baseline."),
+    params::Group<&Settings::feature_selection_settings>("feature_selection", kSelectorStereoSettingsFields),
+    params::Field<&Settings::multicam_mode>("multicam_mode")
+        .Names(kMulticameraModeNames)
+        .Tier(params::Tier::kPublic)
+        .Doc("Which cameras are primary cameras."),
+    params::Derived<&Settings::multicam_setup>("Not set through parameters."),
+};
+static_assert(params::FieldCount<Settings>() == std::size(kSettingsFields));
+
+// The tracker between the cameras of a stereo pair.
+inline TrackerType LeftToRightTracker(const Settings& settings) {
+  return settings.rectified_stereo_camera ? TrackerType::LKHorizontal : TrackerType::LK;
+}
 
 void OverrideMulticameraSettings(Settings& settings, const std::optional<camera::MulticameraMode>& multicam_mode,
                                  const camera::MulticamManualSetup& multicam_setup);

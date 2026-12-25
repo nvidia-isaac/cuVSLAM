@@ -19,8 +19,6 @@
 
 #include <stdexcept>
 
-#include "gflags/gflags.h"
-
 #include "launcher/monocular_launcher.h"
 #include "launcher/multi_camera_launcher.h"
 #include "launcher/visual_inertial_launcher.h"
@@ -31,31 +29,27 @@
 #include "launcher/multisensor_camera_launcher.h"
 #endif
 
-DEFINE_string(mode, "multicamera", "Choose from, 'mono', 'multicamera', 'inertial', 'rgbd', 'multisensor'");
-
 namespace cuvslam::launcher {
 
-std::unique_ptr<BaseLauncher> CreateLauncher(ICameraRig& rig, const odom::Settings& svo_settings) {
-  if (FLAGS_mode == "mono") {
-    return std::make_unique<MonocularLauncher>(rig, svo_settings);
-  } else if (FLAGS_mode == "multicamera") {
-    return std::make_unique<MultiCameraLauncher>(rig, svo_settings);
-  } else if (FLAGS_mode == "inertial") {
-    TraceWarningIf(svo_settings.sba_settings.mode != sba::Mode::InertialCPU &&
-                       svo_settings.sba_settings.mode != sba::Mode::InertialGPU,
-                   "For inertial mode only -sba_mode=imu or -sba_mode=imugpu is supported.");
-    return std::make_unique<VisualInertialLauncher>(rig, svo_settings);
-  } else if (FLAGS_mode == "rgbd") {
+std::unique_ptr<BaseLauncher> CreateLauncher(ICameraRig& rig, Setup& setup) {
+  switch (setup.odometry.odometry_mode) {
+    case odom::OdometryMode::Mono:
+      return std::make_unique<MonocularLauncher>(rig, setup);
+    case odom::OdometryMode::Multicamera:
+      return std::make_unique<MultiCameraLauncher>(rig, setup);
+    case odom::OdometryMode::Inertial:
+      return std::make_unique<VisualInertialLauncher>(rig, setup);
+    case odom::OdometryMode::RGBD:
 #ifdef USE_CUDA
-    return std::make_unique<RGBDCameraLauncher>(rig, svo_settings);
+      return std::make_unique<RGBDCameraLauncher>(rig, setup);
 #else
-    throw std::invalid_argument{"Unsupported mode. The rgbd mode requires build with cuda support."};
+      throw std::invalid_argument{"Unsupported mode. The rgbd mode requires build with cuda support."};
 #endif
-  } else if (FLAGS_mode == "multisensor") {
+    case odom::OdometryMode::Multisensor:
 #ifdef USE_CUNLS
-    return std::make_unique<MultisensorCameraLauncher>(rig, svo_settings);
+      return std::make_unique<MultisensorCameraLauncher>(rig, setup);
 #else
-    throw std::invalid_argument{"Unsupported mode. The multisensor mode requires build with USE_CUDA and USE_CUNLS."};
+      throw std::invalid_argument{"Unsupported mode. The multisensor mode requires build with USE_CUDA and USE_CUNLS."};
 #endif
   }
   throw std::invalid_argument{"Unsupported mode."};

@@ -25,10 +25,10 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
-#include "gflags/gflags.h"
 #include "json/json.h"
 
 #include "camera_rig_edex/camera_rig_edex.h"
@@ -42,107 +42,141 @@
 #include "common/types.h"
 #include "common/utils.h"
 #include "cuvslam/cuvslam2.h"
-#include "cuvslam/cuvslam2_internal.h"
 #include "cuvslam/internal.h"
+#include "params/command_line.h"
 #include "profiler/profiler_enable.h"
 #include "utils/image_loader.h"
 
 using namespace cuvslam;
 
-// Get default configurations to use for flag defaults
 namespace {
-const Odometry::Config kDefaultOdomCfg = Odometry::GetDefaultConfig();
-const Slam::Config kDefaultSlamCfg = Slam::GetDefaultConfig();
-}  // namespace
 
-DEFINE_int32(verbosity, 2, "Verbosity level");
-// replay settings
-DEFINE_string(edex, "", "Path to the .edex file to run on (required)");
-DEFINE_string(cameras, "", "Comma-separated list of cameras");
-DEFINE_int32(start_frame, 0, "Frame to start with");
-DEFINE_int32(repeat, 1, "Number of repetitions of the dataset");
-DEFINE_bool(shuttle, false, "Shuttle replay forward and backward");
-DEFINE_double(max_fps, 0., "Throttle main loop to not exceed max_fps. 0 (default) to disable");
-DEFINE_bool(ignore_tracking_errors, false, "Don't stop on tracking errors");
-// output settings
-DEFINE_string(print_odom_poses, "", "Path to save odometry poses");
-DEFINE_string(print_slam_poses, "", "Path to save SLAM poses");
-DEFINE_string(print_loc_poses, "", "Path to save localization poses");
-DEFINE_string(print_format, "matrix", "Format of output poses (matrix, tum)");
-DEFINE_bool(print_nan_on_failure, false, "Print a NaN pose when the localization failed");
-DEFINE_bool(ros_frame_conversion, false, "Convert input/output poses from/to ROS frame");
-DEFINE_string(output_map, "", "Path to output map (cuVSLAM will try to save it at the end)");
-DEFINE_string(print_map_keyframes, "", "Path to save map keyframes");
-DEFINE_bool(print_stats, true, "Print an end-of-run performance and observation summary to stdout");
-// hinted localization settings
-DEFINE_string(loc_input_map, "", "Path to input map (cuVSLAM will try to localize in it)");
-DEFINE_string(loc_input_hints, "", "Path to hint data for localization (format: `timestamp x y z`)");
-DEFINE_string(loc_hint_ts_format, "detect", "Localization hint timestamp format (detect, int, float)");
-DEFINE_int32(loc_start_frame, 0, "Start frame for localization");
-DEFINE_int32(loc_skip_frames, 0, "Number of frames to skip after previous localization");
-DEFINE_int32(loc_retries, 0, "Number of retries if localization fails");
-DEFINE_double(loc_hint_noise, 0., "Introduce noise to hints (uniform, max deviation in meters)");
-DEFINE_bool(loc_random_rot, false, "Randomize hint rotation");
-DEFINE_bool(localize_wait, false, "Wait for localization to finish (not the same as reproduce_mode in slam)");
-DEFINE_bool(localize_forever, false, "Run localization continuously (each time previous call finished)");
-// cuvslam configuration
-DEFINE_string(debug_dump, "", "Path to debug dump");
-DEFINE_int32(cfg_odom_mode, static_cast<int>(kDefaultOdomCfg.odometry_mode),
-             "Odometry mode: Multicamera (0), Inertial (1), RGBD (2), Mono (3), Multisensor (4)");
-DEFINE_int32(cfg_multicam_mode, static_cast<int>(kDefaultOdomCfg.multicam_mode),
-             "Multicamera mode: performance (0), precision (1), or moderate (2)");
-DEFINE_bool(cfg_async_sba, false, "Enable asynchronous sparse bundle adjustment");
-DEFINE_bool(cfg_denoising, kDefaultOdomCfg.use_denoising, "Enable image denoising");
-DEFINE_bool(cfg_horizontal, kDefaultOdomCfg.rectified_stereo_camera,
-            "Enable tracking for rectified cameras with principal points on the horizontal line");
-DEFINE_bool(cfg_planar, kDefaultSlamCfg.planar_constraints,
-            "Slam poses are so that the camera moves on a horizontal plane");
-DEFINE_bool(cfg_enable_slam, false, "Enable localization and mapping");
-DEFINE_bool(cfg_sync_slam, kDefaultSlamCfg.sync_mode,
-            "Run localization and mapping in the same thread with visual odometry");
-DEFINE_int32(cfg_slam_max_map_size, kDefaultSlamCfg.max_map_size,
-             "Maximum numbers of poses in SLAM pose graph, 0 means unlimited pose-graph");
-DEFINE_double(cfg_max_frame_delta_s, kDefaultOdomCfg.max_frame_delta_s,
-              "Set maximum camera frame time in seconds to warn users");
-DEFINE_bool(cfg_enable_export, false, "Enable export of observations & landmarks");
-// Tracker-compatible SLAM flags (load map + localize on a chosen edex frame)
-DEFINE_int32(slam_simulate_slow_map_load, 0, "Delay in ms invoked from localize start_cb (after map load begins).");
-DEFINE_string(slam_input_database, "", "Folder with SLAM map DB to localize in (LocalizeInMap).");
-DEFINE_string(slam_localize_image, "", "Optional image path for localization cam0; if empty, use current frame.");
-DEFINE_string(slam_localize_guess_translation, "",
-              "Guess translation only, format: \"[float, float, float]\" (identity rotation).");
-DEFINE_double(slam_load_and_localize_timestamp, -1,
-              "Timestamp in seconds for LocalizeInMap; if <=0 use current frame image timestamp.");
-DEFINE_int32(slam_load_and_localize_on_frame, -1, "If >=0, run LocalizeInMap when edex frame_number matches.");
-// image crop settings
-DEFINE_int32(border_top, 0, "top border to ignore in pixels (0 to use full frame)");
-DEFINE_int32(border_bottom, 0, "bottom border to ignore in pixels (0 to use full frame)");
-DEFINE_int32(border_left, 0, "left border to ignore in pixels (0 to use full frame)");
-DEFINE_int32(border_right, 0, "right border to ignore in pixels (0 to use full frame)");
-// rgbd settings
-// set default to 0, so users don't have to specify it explicitly for the most common case,
-// while library defaults to -1 to avoid errors
-DEFINE_int32(cfg_depth_camera, 0, "Depth camera index");
-DEFINE_double(cfg_depth_scale_factor, kDefaultOdomCfg.rgbd_settings.depth_scale_factor, "Depth scale factor");
-DEFINE_bool(cfg_enable_depth_stereo_tracking, kDefaultOdomCfg.rgbd_settings.enable_depth_stereo_tracking,
-            "Enable depth stereo tracking (Multisensor mode uses the library default unless set explicitly)");
-// multisensor settings (depth scale is shared with rgbd: --cfg_depth_scale_factor)
-DEFINE_string(cfg_depth_camera_ids, "", "Multisensor mode: comma-separated ids of cameras that supply depth");
-// Expert SBA parameters — applied via ApplyPersistentInternalParameters() after tracker creation.
-// The defaults below mirror the library defaults, so leaving them alone changes nothing.
-// mode and async are construction-time only and belong in cfg_* above.
-DEFINE_int32(expert_sba_num_frames, 7,
-             "sba.num_sba_frames: number of recent keyframes used in regular SBA (default: 7)");
-DEFINE_int32(expert_sba_num_inertial_frames, 10,
-             "sba.num_inertial_sba_frames: number of keyframes used in inertial SBA (default: 10)");
-DEFINE_int32(expert_sba_num_fixed_frames, 3,
-             "sba.num_fixed_sba_frames: number of fixed (anchor) keyframes in regular SBA (default: 3)");
-DEFINE_int32(expert_sba_num_iterations, 7,
-             "sba.num_sba_iterations: maximum solver iterations per SBA run (default: 7)");
-DEFINE_double(expert_sba_robustifier_scale, 0.5,
-              "sba.robustifier_scale: Huber robustifier scale for SBA reprojection residuals (default: 0.5)");
-DEFINE_bool(expert_sba_use_winsorizer, false,
-            "sba.use_sba_winsorizer: run a second SBA pass after winsorizing reprojection outliers (default: false)");
+// The options of this tool; the library's parameters come from --set, --profile and the EDEX header.
+struct Options {
+  int32_t verbosity = 2;
+  // replay
+  std::string edex;
+  std::string cameras;
+  int32_t start_frame = 0;
+  int32_t repeat = 1;
+  bool shuttle = false;
+  double max_fps = 0;
+  bool ignore_tracking_errors = false;
+  // output
+  std::string print_odom_poses;
+  std::string print_slam_poses;
+  std::string print_loc_poses;
+  std::string print_format = "matrix";
+  bool print_nan_on_failure = false;
+  bool ros_frame_conversion = false;
+  std::string output_map;
+  std::string print_map_keyframes;
+  bool print_stats = true;
+  // SLAM and hinted localization
+  bool enable_slam = false;
+  std::string loc_input_map;
+  std::string loc_input_hints;
+  std::string loc_hint_ts_format = "detect";
+  int32_t loc_start_frame = 0;
+  int32_t loc_skip_frames = 0;
+  int32_t loc_retries = 0;
+  double loc_hint_noise = 0;
+  bool loc_random_rot = false;
+  bool localize_wait = false;
+  bool localize_forever = false;
+  int32_t slam_simulate_slow_map_load = 0;
+  std::string slam_input_database;
+  std::string slam_localize_image;
+  std::string slam_localize_guess_translation;
+  double slam_load_and_localize_timestamp = -1;
+  int32_t slam_load_and_localize_on_frame = -1;
+  // image crop, set on every camera of the rig
+  int32_t border_top = 0;
+  int32_t border_bottom = 0;
+  int32_t border_left = 0;
+  int32_t border_right = 0;
+  utils::ImageLoadOptions image_loading;
+};
+
+using params::Field;
+
+inline constexpr params::FieldInfo kOptionsFields[] = {
+    Field<&Options::verbosity>("verbosity").Doc("Verbosity level"),
+    Field<&Options::edex>("edex").Doc("Path to the .edex file to run on (required)"),
+    Field<&Options::cameras>("cameras").Doc("Comma-separated list of cameras"),
+    Field<&Options::start_frame>("start_frame").Doc("Frame to start with"),
+    Field<&Options::repeat>("repeat").Doc("Number of repetitions of the dataset"),
+    Field<&Options::shuttle>("shuttle").Doc("Shuttle replay forward and backward"),
+    Field<&Options::max_fps>("max_fps").Doc("Throttle main loop to not exceed max_fps. 0 (default) to disable"),
+    Field<&Options::ignore_tracking_errors>("ignore_tracking_errors").Doc("Don't stop on tracking errors"),
+    Field<&Options::print_odom_poses>("print_odom_poses").Doc("Path to save odometry poses"),
+    Field<&Options::print_slam_poses>("print_slam_poses").Doc("Path to save SLAM poses"),
+    Field<&Options::print_loc_poses>("print_loc_poses").Doc("Path to save localization poses"),
+    Field<&Options::print_format>("print_format").Doc("Format of output poses (matrix, tum)"),
+    Field<&Options::print_nan_on_failure>("print_nan_on_failure").Doc("Print a NaN pose when the localization failed"),
+    Field<&Options::ros_frame_conversion>("ros_frame_conversion").Doc("Convert input/output poses from/to ROS frame"),
+    Field<&Options::output_map>("output_map").Doc("Path to output map (cuVSLAM will try to save it at the end)"),
+    Field<&Options::print_map_keyframes>("print_map_keyframes").Doc("Path to save map keyframes"),
+    Field<&Options::print_stats>("print_stats")
+        .Doc("Print an end-of-run performance and observation summary to stdout"),
+    Field<&Options::enable_slam>("enable_slam").Doc("Run SLAM: localization and mapping"),
+    Field<&Options::loc_input_map>("loc_input_map").Doc("Path to input map (cuVSLAM will try to localize in it)"),
+    Field<&Options::loc_input_hints>("loc_input_hints")
+        .Doc("Path to hint data for localization (format: `timestamp x y z`)"),
+    Field<&Options::loc_hint_ts_format>("loc_hint_ts_format")
+        .Doc("Localization hint timestamp format (detect, int, float)"),
+    Field<&Options::loc_start_frame>("loc_start_frame").Doc("Start frame for localization"),
+    Field<&Options::loc_skip_frames>("loc_skip_frames").Doc("Number of frames to skip after previous localization"),
+    Field<&Options::loc_retries>("loc_retries").Doc("Number of retries if localization fails"),
+    Field<&Options::loc_hint_noise>("loc_hint_noise")
+        .Doc("Introduce noise to hints (uniform, max deviation in meters)"),
+    Field<&Options::loc_random_rot>("loc_random_rot").Doc("Randomize hint rotation"),
+    Field<&Options::localize_wait>("localize_wait")
+        .Doc("Wait for localization to finish (not the same as slam.reproduce_mode)"),
+    Field<&Options::localize_forever>("localize_forever")
+        .Doc("Run localization continuously (each time previous call finished)"),
+    Field<&Options::slam_simulate_slow_map_load>("slam_simulate_slow_map_load")
+        .Doc("Delay in ms invoked from localize start_cb (after map load begins)."),
+    Field<&Options::slam_input_database>("slam_input_database")
+        .Doc("Folder with SLAM map DB to localize in (LocalizeInMap)."),
+    Field<&Options::slam_localize_image>("slam_localize_image")
+        .Doc("Optional image path for localization cam0; if empty, use current frame."),
+    Field<&Options::slam_localize_guess_translation>("slam_localize_guess_translation")
+        .Doc("Guess translation only, format: \"[float, float, float]\" (identity rotation)."),
+    Field<&Options::slam_load_and_localize_timestamp>("slam_load_and_localize_timestamp")
+        .Doc("Timestamp in seconds for LocalizeInMap; if <=0 use current frame image timestamp."),
+    Field<&Options::slam_load_and_localize_on_frame>("slam_load_and_localize_on_frame")
+        .Doc("If >=0, run LocalizeInMap when edex frame_number matches."),
+    Field<&Options::border_top>("border_top").Doc("top border to ignore in pixels (0 to use full frame)"),
+    Field<&Options::border_bottom>("border_bottom").Doc("bottom border to ignore in pixels (0 to use full frame)"),
+    Field<&Options::border_left>("border_left").Doc("left border to ignore in pixels (0 to use full frame)"),
+    Field<&Options::border_right>("border_right").Doc("right border to ignore in pixels (0 to use full frame)"),
+    params::Group<&Options::image_loading>("", utils::kImageLoadOptionsFields),
+};
+static_assert(params::FieldCount<Options>() == std::size(kOptionsFields));
+
+constexpr char kUsage[] =
+    "Usage: cuvslam_api_launcher --edex FILE [options] [--set KEY=VALUE]... [--profile FILE]...\n\n"
+    "Runs odometry, and SLAM with --enable_slam, on an EDEX recording. The library parameters apply in this order: "
+    "the tool's defaults odometry.sba.async=false and odometry.rgbd_settings.depth_camera_id=0, the EDEX header's "
+    "\"params\" object, the profiles, then --set. --enable_slam also turns on the odometry exports SLAM needs. For "
+    "example --set odometry.odometry_mode=mono.";
+
+Options g_options;
+
+// The value of `key` among `params`, as JSON; null if it isn't there.
+Json::Value ParamJson(const std::vector<ParamValue>& params, std::string_view key) {
+  for (const ParamValue& param : params) {
+    if (param.key == key) {
+      Json::Value value;
+      Json::Reader().parse(param.value, value);
+      return value;
+    }
+  }
+  return Json::Value();
+}
+
+}  // namespace
 
 #define VERIFY_TRACE(condition, ...) \
   if (!(condition)) {                \
@@ -158,8 +192,8 @@ namespace {
 
 void setStreamFormat(std::ofstream& out_poses) {
   out_poses << std::fixed << std::setprecision(9)
-            << PoseIOManip(FLAGS_print_format == "tum" ? PoseFormat::TUM : PoseFormat::MATRIX,
-                           FLAGS_ros_frame_conversion);
+            << PoseIOManip(g_options.print_format == "tum" ? PoseFormat::TUM : PoseFormat::MATRIX,
+                           g_options.ros_frame_conversion);
 }
 
 // Accumulates per-frame timing and visible-observation counts over a tracking run and prints an
@@ -212,7 +246,7 @@ void printRunStats(std::ostream& stream, const RunStats& stats, double total_wal
            << ", min visible observations = " << stats.min_observations << " (in frame #"
            << stats.min_observations_frame << ")\n";
   } else {
-    stream << "observation stats unavailable: rerun with --cfg_enable_export\n";
+    stream << "observation stats unavailable: rerun with --set odometry.enable_observations_export=true\n";
   }
   stream << std::flush;
 }
@@ -237,7 +271,7 @@ bool loadValues(const std::string& file_name, std::vector<std::vector<T>>& value
 }
 
 double getTimestampMultiplier(const std::vector<std::vector<double>>& values) {
-  if (FLAGS_loc_hint_ts_format == "detect") {
+  if (g_options.loc_hint_ts_format == "detect") {
     // if all timestamps are integer
     if (std::all_of(values.begin(), values.end(),
                     [](const std::vector<double>& vec) { return vec[0] == static_cast<int64_t>(vec[0]); })) {
@@ -245,12 +279,12 @@ double getTimestampMultiplier(const std::vector<std::vector<double>>& values) {
     } else {
       return 1e9;
     }
-  } else if (FLAGS_loc_hint_ts_format == "float") {
+  } else if (g_options.loc_hint_ts_format == "float") {
     return 1e9;
-  } else if (FLAGS_loc_hint_ts_format == "int") {
+  } else if (g_options.loc_hint_ts_format == "int") {
     return 1;
   }
-  TraceError("Unknown hint timestamp format %s", FLAGS_loc_hint_ts_format.c_str());
+  TraceError("Unknown hint timestamp format %s", g_options.loc_hint_ts_format.c_str());
   return 1;
 }
 
@@ -280,7 +314,7 @@ Pose getHintPose(std::array<float, 3> hint, float noise, bool random_rot) {
   if (random_rot) {
     transform.rotate(Matrix3T::Random());
   }
-  if (FLAGS_ros_frame_conversion) {
+  if (g_options.ros_frame_conversion) {
     transform = kCuvslamFromRos * transform * kRosFromCuvslam;
   }
   Pose pose;
@@ -317,7 +351,7 @@ void printTsPose(std::ostream& stream, bool is_valid, int64_t ts, const Pose& po
     const auto timestamp = Timestamp(ts);
     if (is_valid) {
       stream << timestamp << " " << pose << std::endl;
-    } else if (FLAGS_print_nan_on_failure) {
+    } else if (g_options.print_nan_on_failure) {
       stream << timestamp << " " << kNanPose << std::endl;
     }
   }
@@ -364,10 +398,10 @@ Rig createRig(const edex::EdexFile& edex_file, const camera_rig_edex::ICameraRig
 
     camera.distortion.model = camera::StringToDistortionModel(cam.intrinsics.distortion_model);
     camera.distortion.parameters = cam.intrinsics.distortion_params;
-    camera.border_top = FLAGS_border_top;
-    camera.border_bottom = FLAGS_border_bottom;
-    camera.border_left = FLAGS_border_left;
-    camera.border_right = FLAGS_border_right;
+    camera.border_top = g_options.border_top;
+    camera.border_bottom = g_options.border_bottom;
+    camera.border_left = g_options.border_left;
+    camera.border_right = g_options.border_right;
 
     rig.cameras.push_back(std::move(camera));
   }
@@ -387,17 +421,17 @@ Rig createRig(const edex::EdexFile& edex_file, const camera_rig_edex::ICameraRig
   return rig;
 }
 
-// Tracker-style load + LocalizeInMap on a specific edex frame (gflags select the frame and paths).
+// Tracker-style load + LocalizeInMap on a specific edex frame (the slam_* options select the frame and paths).
 bool RunSlamLoadAndLocalizeOnMatchingFrame(Slam& slam, const Slam::ImageSet& images) {
   constexpr int64_t kNsPerSecond = 1000000000LL;
   const int64_t timestamp_ns =
-      FLAGS_slam_load_and_localize_timestamp > 0
-          ? static_cast<int64_t>(FLAGS_slam_load_and_localize_timestamp * static_cast<double>(kNsPerSecond))
+      g_options.slam_load_and_localize_timestamp > 0
+          ? static_cast<int64_t>(g_options.slam_load_and_localize_timestamp * static_cast<double>(kNsPerSecond))
           : images[0].timestamp_ns;
 
   Vector3T translation = Vector3T::Zero();
-  if (!FLAGS_slam_localize_guess_translation.empty() &&
-      !ReadEigenFromString(FLAGS_slam_localize_guess_translation, translation)) {
+  if (!g_options.slam_localize_guess_translation.empty() &&
+      !ReadEigenFromString(g_options.slam_localize_guess_translation, translation)) {
     TraceError("Invalid slam_localize_guess_translation");
     return false;
   }
@@ -406,10 +440,10 @@ bool RunSlamLoadAndLocalizeOnMatchingFrame(Slam& slam, const Slam::ImageSet& ima
 
   Slam::ImageSet localize_images;
   std::vector<uint8_t> loaded_pixels;
-  if (!FLAGS_slam_localize_image.empty()) {
+  if (!g_options.slam_localize_image.empty()) {
     utils::ImageLoaderT loader;
-    VERIFY_TRACE(loader.load(FLAGS_slam_localize_image), "Failed to load slam_localize_image %s",
-                 FLAGS_slam_localize_image.c_str());
+    VERIFY_TRACE(loader.load(g_options.slam_localize_image), "Failed to load slam_localize_image %s",
+                 g_options.slam_localize_image.c_str());
     const ImageMatrix<uint8_t>& mat = loader.getImage();
     loaded_pixels.resize(static_cast<size_t>(mat.size()));
     std::copy_n(mat.data(), mat.size(), loaded_pixels.begin());
@@ -430,27 +464,26 @@ bool RunSlamLoadAndLocalizeOnMatchingFrame(Slam& slam, const Slam::ImageSet& ima
   loc_settings.angular_step_rads = 2 * PI / 36;
 
   const Slam::LocalizeStartCB start_cb = [] {
-    if (FLAGS_slam_simulate_slow_map_load > 0) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(FLAGS_slam_simulate_slow_map_load));
+    if (g_options.slam_simulate_slow_map_load > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(g_options.slam_simulate_slow_map_load));
     }
   };
 
-  slam.LocalizeInMap(FLAGS_slam_input_database, timestamp_ns, &guess_pose, localize_images, loc_settings, start_cb,
+  slam.LocalizeInMap(g_options.slam_input_database, timestamp_ns, &guess_pose, localize_images, loc_settings, start_cb,
                      nullptr);
   return true;
 }
 
-bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom_cfg, const Slam::Config& slam_cfg,
-                      const std::map<std::string, std::string>& expert_params, const std::string& input_map_name,
-                      const std::string& output_map_name) {
-  std::vector<CameraId> camera_ids{StringToIntVector<CameraId>(FLAGS_cameras, ',')};
+bool trackEdexDataSet(const std::string& edex_name, const std::vector<ParamValue>& params,
+                      const std::string& input_map_name, const std::string& output_map_name) {
+  std::vector<CameraId> camera_ids{StringToIntVector<CameraId>(g_options.cameras, ',')};
   std::unique_ptr<camera_rig_edex::ICameraRigReplay> edex_rig;
-  if (FLAGS_shuttle) {
+  if (g_options.shuttle) {
     edex_rig = std::make_unique<camera_rig_edex::ShuttleCameraRigEdex>(
-        std::make_unique<camera_rig_edex::CameraRigEdex>(edex_name, camera_ids), FLAGS_repeat);
+        std::make_unique<camera_rig_edex::CameraRigEdex>(edex_name, camera_ids), g_options.repeat);
   } else {
     edex_rig = std::make_unique<camera_rig_edex::RepeatedCameraRigEdex>(
-        std::make_unique<camera_rig_edex::CameraRigEdex>(edex_name, camera_ids), FLAGS_repeat);
+        std::make_unique<camera_rig_edex::CameraRigEdex>(edex_name, camera_ids), g_options.repeat);
   }
 
   edex::EdexFile edex_file;
@@ -461,26 +494,26 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
 
   WarmUpGPU();
   Rig rig = createRig(edex_file, edex_rig.get());
-  std::unique_ptr<Odometry> odom = std::make_unique<Odometry>(rig, odom_cfg);
-  if (!expert_params.empty()) {
-    std::vector<cuvslam::internal::InternalParameter> params;
-    params.reserve(expert_params.size());
-    for (const auto& [k, v] : expert_params) {
-      params.push_back({k, v});
-    }
-    odom->ApplyPersistentInternalParameters(params);
+  std::unique_ptr<Odometry> odom = std::make_unique<Odometry>(rig, params);
+  // The values this tool needs, as the odometry resolved them.
+  const std::vector<ParamValue> odom_params = odom->GetParams();
+  const std::string odometry_mode = ParamJson(odom_params, "odometry.odometry_mode").asString();
+  const bool enable_observations_export = ParamJson(odom_params, "odometry.enable_observations_export").asBool();
+  const bool enable_landmarks_export = ParamJson(odom_params, "odometry.enable_landmarks_export").asBool();
+  std::vector<int32_t> depth_cam_ids;
+  for (const Json::Value& id : ParamJson(odom_params, "odometry.multisensor_settings.depth_camera_ids")) {
+    depth_cam_ids.push_back(id.asInt());
   }
   TraceMessage("Odometry tracker created");
 
   std::unique_ptr<Slam> slam;
-  if (FLAGS_cfg_enable_slam) {
-    slam = std::make_unique<Slam>(rig, odom->GetPrimaryCameras(), slam_cfg);
+  if (g_options.enable_slam) {
+    slam = std::make_unique<Slam>(rig, odom->GetPrimaryCameras(), params);
     TraceMessage("SLAM created");
   }
 
   edex_rig->registerIMUCallback([&](const imu::ImuMeasurement& measurement) {
-    if (odom_cfg.odometry_mode != Odometry::OdometryMode::Inertial &&
-        odom_cfg.odometry_mode != Odometry::OdometryMode::Multisensor) {
+    if (odometry_mode != "inertial" && odometry_mode != "multisensor") {
       return;
     }
     ImuMeasurement imu_measurement;
@@ -492,36 +525,36 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
     odom->RegisterImuMeasurement(0, imu_measurement);
   });
 
-  VERIFY_TRACE(FLAGS_loc_input_map.empty() == FLAGS_loc_input_hints.empty(),
+  VERIFY_TRACE(g_options.loc_input_map.empty() == g_options.loc_input_hints.empty(),
                "Both `loc_input_map` and `loc_input_hints` must be provided for localization");
   std::vector<Hint> hints;
-  if (!FLAGS_loc_input_hints.empty()) {
-    VERIFY_TRACE(loadHints(FLAGS_loc_input_hints, hints), "Failed to load localization hints from %s",
-                 FLAGS_loc_input_hints.c_str());
+  if (!g_options.loc_input_hints.empty()) {
+    VERIFY_TRACE(loadHints(g_options.loc_input_hints, hints), "Failed to load localization hints from %s",
+                 g_options.loc_input_hints.c_str());
   }
 
-  std::ofstream out_odom_poses(FLAGS_print_odom_poses);
-  std::ofstream out_slam_poses(FLAGS_print_slam_poses);
+  std::ofstream out_odom_poses(g_options.print_odom_poses);
+  std::ofstream out_slam_poses(g_options.print_slam_poses);
 
-  LocalizeInMapContext loc_context{LocalizeInMapStatus::NOT_LOCALIZED, 0, std::ofstream(FLAGS_print_loc_poses)};
+  LocalizeInMapContext loc_context{LocalizeInMapStatus::NOT_LOCALIZED, 0, std::ofstream(g_options.print_loc_poses)};
 
   setStreamFormat(out_odom_poses);
   setStreamFormat(out_slam_poses);
   setStreamFormat(loc_context.out_poses);
 
-  if (FLAGS_localize_forever) {
-    FLAGS_loc_retries = std::numeric_limits<int32_t>::max();
+  if (g_options.localize_forever) {
+    g_options.loc_retries = std::numeric_limits<int32_t>::max();
   }
 
-  FrameId frame = static_cast<FrameId>(FLAGS_start_frame);
+  FrameId frame = static_cast<FrameId>(g_options.start_frame);
   edex_rig->setCurrentFrame(frame);
-  FrameId next_loc_frame = FLAGS_loc_start_frame;
+  FrameId next_loc_frame = g_options.loc_start_frame;
   RunStats run_stats;
   const profiler::DefaultProfiler::DomainHelper profiler_domain("Launcher");
   const auto run_start = std::chrono::steady_clock::now();
   bool success = true;
   while (true) {
-    ScopedThrottler throttle(FLAGS_max_fps);
+    ScopedThrottler throttle(g_options.max_fps);
     Sources cur_sources;
     Sources masks_sources;
     DepthSources depth_sources;
@@ -562,9 +595,8 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
                   static_cast<uint32_t>(cam_id)});
       }
     }
-    const bool multisensor = odom_cfg.odometry_mode == Odometry::OdometryMode::Multisensor;
-    if (odom_cfg.odometry_mode == Odometry::OdometryMode::RGBD || multisensor) {
-      const auto& depth_cam_ids = odom_cfg.multisensor_settings.depth_camera_ids;
+    const bool multisensor = odometry_mode == "multisensor";
+    if (odometry_mode == "rgbd" || multisensor) {
       for (CameraId cam_id = 0; cam_id < depth_sources.size(); ++cam_id) {
         const auto& depth_src = depth_sources[cam_id];
         // Multisensor rejects depth for cameras that are not listed in depth_camera_ids.
@@ -589,7 +621,7 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
     const double track_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - track_start).count();
     if (!pose_estimate.world_from_rig.has_value()) {
       TraceWarning("Track(): Tracking lost at frame %zu.", frame);
-      if (FLAGS_ignore_tracking_errors) {
+      if (g_options.ignore_tracking_errors) {
         continue;
       } else {
         success = false;
@@ -611,10 +643,10 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
       const auto frame_source = std::find_if(cur_sources.begin(), cur_sources.end(),
                                              [](const ImageSource& source) { return source.data != nullptr; });
       const size_t frame_source_index = static_cast<size_t>(std::distance(cur_sources.begin(), frame_source));
-      if (FLAGS_slam_load_and_localize_on_frame >= 0 && !FLAGS_slam_input_database.empty() && !cur_meta.empty() &&
-          frame_source != cur_sources.end() && frame_source_index < cur_meta.size()) {
+      if (g_options.slam_load_and_localize_on_frame >= 0 && !g_options.slam_input_database.empty() &&
+          !cur_meta.empty() && frame_source != cur_sources.end() && frame_source_index < cur_meta.size()) {
         const auto& frame_meta = cur_meta[frame_source_index];
-        if (frame_meta.frame_number == FLAGS_slam_load_and_localize_on_frame) {
+        if (frame_meta.frame_number == g_options.slam_load_and_localize_on_frame) {
           if (!RunSlamLoadAndLocalizeOnMatchingFrame(*slam, images)) {
             success = false;
             break;
@@ -624,14 +656,14 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
     }
 
     std::optional<size_t> num_observations;
-    if (odom_cfg.enable_observations_export) {
+    if (enable_observations_export) {
       // Observations for the reference camera (camera 0).
       num_observations = odom->GetLastObservations(0).size();
       TraceDebug("Exported %zu observations at frame %zu", num_observations.value(), frame);
     }
     run_stats.AddFrame(track_seconds, num_observations, frame);
 
-    if (odom_cfg.enable_landmarks_export) {
+    if (enable_landmarks_export) {
       std::vector<Landmark> landmarks = odom->GetLastLandmarks();
       TraceDebug("Exported %zu landmarks at frame %zu", landmarks.size(), frame);
     }
@@ -640,8 +672,8 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
       if (loc_context.status == LocalizeInMapStatus::NOT_LOCALIZED && frame >= next_loc_frame) {
         Hint hint;
         const int64_t timestamp_ns = images[0].timestamp_ns;
-        if (getLatestHint(hints, timestamp_ns, hint) && FLAGS_loc_retries-- >= 0) {
-          Pose guess_pose = getHintPose(hint.hint, FLAGS_loc_hint_noise, FLAGS_loc_random_rot);
+        if (getLatestHint(hints, timestamp_ns, hint) && g_options.loc_retries-- >= 0) {
+          Pose guess_pose = getHintPose(hint.hint, g_options.loc_hint_noise, g_options.loc_random_rot);
           loc_context.status = LocalizeInMapStatus::IN_PROGRESS;
           loc_context.timestamp = timestamp_ns;
 
@@ -657,7 +689,7 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
               input_map_name, timestamp_ns, &guess_pose, images, settings, nullptr,
               [&loc_context](const Result<Pose>& result) { localize_in_exist_db_response(result, &loc_context); });
 
-          while (FLAGS_localize_wait && loc_context.status == LocalizeInMapStatus::IN_PROGRESS) {
+          while (g_options.localize_wait && loc_context.status == LocalizeInMapStatus::IN_PROGRESS) {
             // Wait for localization to complete
             // Make dummy tracking calls to allow async localization to progress
             std::vector<Image> dummy_images = images;
@@ -669,23 +701,23 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
             ev_odom_wait.Pop();
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
           }
-          next_loc_frame = frame + FLAGS_loc_skip_frames + 1;
+          next_loc_frame = frame + g_options.loc_skip_frames + 1;
         }
       }
 
-      if (FLAGS_localize_forever && loc_context.status == LocalizeInMapStatus::LOCALIZED) {
+      if (g_options.localize_forever && loc_context.status == LocalizeInMapStatus::LOCALIZED) {
         // Slam can end up in a bad state, so we need to recreate tracker and slam for next localization attempt
-        odom = std::make_unique<Odometry>(rig, odom_cfg);
-        slam = std::make_unique<Slam>(rig, odom->GetPrimaryCameras(), slam_cfg);
+        odom = std::make_unique<Odometry>(rig, params);
+        slam = std::make_unique<Slam>(rig, odom->GetPrimaryCameras(), params);
         loc_context.status = LocalizeInMapStatus::NOT_LOCALIZED;
-        next_loc_frame = frame + FLAGS_loc_skip_frames + 1;
+        next_loc_frame = frame + g_options.loc_skip_frames + 1;
       }
     }
 
     frame++;
   }
 
-  if (FLAGS_print_stats) {
+  if (g_options.print_stats) {
     const double total_wall_seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - run_start).count();
     printRunStats(std::cout, run_stats, total_wall_seconds);
@@ -707,10 +739,15 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
     while (save_status == SaveMapStatus::IN_PROGRESS) {
       std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+    if (save_status != SaveMapStatus::SAVED) {
+      // For example with slam.map_path, where SLAM writes its map in place and makes no separate copy.
+      std::cout << "Failed to save the map to " << output_map_name << std::endl;
+      return false;
+    }
 
     std::vector<PoseStamped> kf_poses;
-    slam->GetAllSlamPoses(kf_poses, slam_cfg.max_map_size);
-    std::ofstream out_kfs(FLAGS_print_map_keyframes);
+    slam->GetAllSlamPoses(kf_poses, ParamJson(slam->GetParams(), "slam.max_pose_graph_nodes").asUInt());
+    std::ofstream out_kfs(g_options.print_map_keyframes);
     setStreamFormat(out_kfs);
     for (const auto& kf : kf_poses) {
       printTsPose(out_kfs, true, kf.timestamp_ns, kf.pose);
@@ -723,91 +760,44 @@ bool trackEdexDataSet(const std::string& edex_name, const Odometry::Config& odom
 }  // end of anonymous namespace
 
 int main(int arg_c, char** arg_v) {
-  gflags::ParseCommandLineFlags(&arg_c, &arg_v, /*remove flags = */ true);
-  if (arg_c != 1) {
-    std::cout << "This tools doesn't expect command line arguments, only flags listed with --help" << std::endl
-              << "If you see this message, please check your command line." << std::endl;
+  cuvslam::params::CommandLine command_line;
+  if (const std::optional<int> exit_code = cuvslam::params::ParseCommandLine(arg_c, arg_v, kUsage, kOptionsFields,
+                                                                             &g_options, &command_line, GetParamHelp)) {
+    return *exit_code;
+  }
+  if (g_options.edex.empty()) {
+    std::cout << "Error: --edex is required (path to the .edex file to run on)." << std::endl;
     return EXIT_FAILURE;
   }
+  utils::SetImageLoadOptions(g_options.image_loading);
 
-  if (FLAGS_edex.empty()) {
-    std::cout << "Error: -edex is required (path to the .edex file to run on)." << std::endl;
-    return EXIT_FAILURE;
-  }
+  Trace::SetVerbosity(Trace::ToVerbosity(g_options.verbosity));
+  SetVerbosity(g_options.verbosity);
 
-  Trace::SetVerbosity(Trace::ToVerbosity(FLAGS_verbosity));
-  SetVerbosity(FLAGS_verbosity);
-
-  // Every setting comes from the flags, so the default --help prints for a flag is the value a run
-  // without that flag uses.
-  Odometry::Config odom_cfg = Odometry::GetDefaultConfig();
-  Slam::Config slam_cfg = Slam::GetDefaultConfig();
-
-  if (!FLAGS_debug_dump.empty()) {
-    odom_cfg.debug_dump_directory = FLAGS_debug_dump;
-  }
-  odom_cfg.async_sba = FLAGS_cfg_async_sba;
-  odom_cfg.use_denoising = FLAGS_cfg_denoising;
-  odom_cfg.rectified_stereo_camera = FLAGS_cfg_horizontal;
-  odom_cfg.max_frame_delta_s = static_cast<float>(FLAGS_cfg_max_frame_delta_s);
-  odom_cfg.enable_observations_export = FLAGS_cfg_enable_export;
-  odom_cfg.enable_landmarks_export = FLAGS_cfg_enable_export;
-
-  // Set multicamera mode
-  if (FLAGS_cfg_multicam_mode == 0) {
-    odom_cfg.multicam_mode = Odometry::MulticameraMode::Performance;
-  } else if (FLAGS_cfg_multicam_mode == 1) {
-    odom_cfg.multicam_mode = Odometry::MulticameraMode::Precision;
-  } else if (FLAGS_cfg_multicam_mode == 2) {
-    odom_cfg.multicam_mode = Odometry::MulticameraMode::Moderate;
-  } else {
-    TraceError("Invalid multicamera mode");
-    return EXIT_FAILURE;
-  }
-
-  // Set odometry mode
-  if (FLAGS_cfg_odom_mode == 0) {
-    odom_cfg.odometry_mode = Odometry::OdometryMode::Multicamera;
-  } else if (FLAGS_cfg_odom_mode == 1) {
-    odom_cfg.odometry_mode = Odometry::OdometryMode::Inertial;
-  } else if (FLAGS_cfg_odom_mode == 2) {
-    odom_cfg.odometry_mode = Odometry::OdometryMode::RGBD;
-  } else if (FLAGS_cfg_odom_mode == 3) {
-    odom_cfg.odometry_mode = Odometry::OdometryMode::Mono;
-  } else if (FLAGS_cfg_odom_mode == 4) {
-    odom_cfg.odometry_mode = Odometry::OdometryMode::Multisensor;
-  } else {
-    TraceError("Unsupported odometry mode");
-    return EXIT_FAILURE;
-  }
-
-  // RGBD settings are only meaningful in RGBD mode.
-  if (odom_cfg.odometry_mode == Odometry::OdometryMode::RGBD) {
-    odom_cfg.rgbd_settings.depth_camera_id = FLAGS_cfg_depth_camera;
-    odom_cfg.rgbd_settings.depth_scale_factor = static_cast<float>(FLAGS_cfg_depth_scale_factor);
-    odom_cfg.rgbd_settings.enable_depth_stereo_tracking = FLAGS_cfg_enable_depth_stereo_tracking;
-  }
-  if (odom_cfg.odometry_mode == Odometry::OdometryMode::Multisensor) {
-    auto& ms = odom_cfg.multisensor_settings;
-    ms.depth_camera_ids = StringToIntVector<int32_t>(FLAGS_cfg_depth_camera_ids, ',');
-    ms.depth_scale_factor = static_cast<float>(FLAGS_cfg_depth_scale_factor);
-    if (!gflags::GetCommandLineFlagInfoOrDie("cfg_enable_depth_stereo_tracking").is_default) {
-      ms.enable_depth_stereo_tracking = FLAGS_cfg_enable_depth_stereo_tracking;
+  // Parameters: this tool's defaults, the EDEX header's "params" object, the profiles, then --set.
+  ParamSources sources;
+  sources.edex = g_options.edex;
+  sources.profiles = command_line.profiles;
+  sources.sets = command_line.sets;
+  std::vector<ParamValue> params = {{"odometry.sba.async", "false"}, {"odometry.rgbd_settings.depth_camera_id", "0"}};
+  try {
+    const std::vector<ParamValue> resolved = ResolveParams(sources);
+    params.insert(params.end(), resolved.begin(), resolved.end());
+    if (g_options.enable_slam) {
+      // SLAM reads the odometry's observations and landmarks, so these win over the other sources, as in Tracker.
+      params.push_back({"odometry.enable_observations_export", "true"});
+      params.push_back({"odometry.enable_landmarks_export", "true"});
     }
+  } catch (const std::invalid_argument& e) {
+    std::cout << e.what() << std::endl;
+    return EXIT_FAILURE;
   }
 
-  slam_cfg.sync_mode = FLAGS_cfg_sync_slam;
-  slam_cfg.max_map_size = FLAGS_cfg_slam_max_map_size;
-  slam_cfg.planar_constraints = FLAGS_cfg_planar;
-
-  const std::map<std::string, std::string> expert_params{
-      {"sba.num_sba_frames", std::to_string(FLAGS_expert_sba_num_frames)},
-      {"sba.num_inertial_sba_frames", std::to_string(FLAGS_expert_sba_num_inertial_frames)},
-      {"sba.num_fixed_sba_frames", std::to_string(FLAGS_expert_sba_num_fixed_frames)},
-      {"sba.num_sba_iterations", std::to_string(FLAGS_expert_sba_num_iterations)},
-      {"sba.robustifier_scale", std::to_string(FLAGS_expert_sba_robustifier_scale)},
-      {"sba.use_sba_winsorizer", FLAGS_expert_sba_use_winsorizer ? "true" : "false"},
-  };
-
-  return trackEdexDataSet(FLAGS_edex, odom_cfg, slam_cfg, expert_params, FLAGS_loc_input_map, FLAGS_output_map) ? 0 : 1;
+  try {
+    return trackEdexDataSet(g_options.edex, params, g_options.loc_input_map, g_options.output_map) ? 0 : 1;
+  } catch (const std::invalid_argument& e) {
+    // A parameter that doesn't fit the rig, such as a depth camera it doesn't have.
+    std::cout << e.what() << std::endl;
+    return EXIT_FAILURE;
+  }
 }

@@ -1,4 +1,3 @@
-
 /*
  * Copyright (c) 2026, NVIDIA CORPORATION. All rights reserved.
  *
@@ -15,20 +14,22 @@
  * of the software or derivative works thereof, you agree to be bound by this License.
  */
 
-#include "gflags/gflags.h"
+#include "launcher/launcher_options.h"
 
-#include "odometry/svo_config.h"
+#include "params/schema.h"
 
-DEFINE_double(survivor_from_last, 41.0,
-              "The current frame becomes keyframe if "
-              "the percent of survivor tracks from the last keyframe is less than this value");
-DEFINE_int64(max_timedelta_between_kfs_s, 60, "max timedelta between consecutive keyframes in seconds");
+namespace cuvslam::launcher {
 
-namespace cuvslam::odom {
-
-void ParseSettings(KeyFrameSettings& settings) {
-  settings.survivor_from_last = static_cast<float>(FLAGS_survivor_from_last);
-  settings.max_timedelta_between_kfs_s = FLAGS_max_timedelta_between_kfs_s;
+const params::Index& ParamIndex() {
+  static const odom::Settings kOdometryDefaults;
+  static const slam::AsyncSlamOptions kSlamDefaults;
+  static const params::Index kIndex(params::Catalog{
+      params::MakeRoot("odometry", odom::kSettingsFields, &kOdometryDefaults),
+      params::MakeRoot("slam", slam::kAsyncSlamOptionsFields, &kSlamDefaults),
+  });
+  return kIndex;
 }
 
-}  // namespace cuvslam::odom
+std::string ParamHelp(std::string_view subtree) { return params::HelpText(ParamIndex().GetCatalog(), subtree); }
+
+}  // namespace cuvslam::launcher

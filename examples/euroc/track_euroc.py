@@ -81,37 +81,34 @@ blueprint_path = os.path.join(os.path.dirname(__file__), "cpp", "euroc_blueprint
 # Uncomment the next line to regenerate the blueprint file for the C++ example
 # blueprint.save(blueprint_path)
 
-# Available tracking modes:
-# 0: Multicamera - Visual tracking using stereo camera (can be extended to multiple stereo cameras)
-# 1: Inertial - Visual-inertial tracking using stereo camera + IMU
-# 2: RGBD - Visual tracking using monocular camera + depth (supports grayscale input)
-# 3: Mono - Visual tracking using monocular camera (without scale, accurate rotation only)
-# 4: Multisensor - Unified cuNLS-based tracking; here the stereo pair + IMU (requires a cuNLS-enabled build)
+# Available tracking modes, values of odometry.odometry_mode:
+# multicamera - Visual tracking using stereo camera (can be extended to multiple stereo cameras)
+# inertial - Visual-inertial tracking using stereo camera + IMU
+# rgbd - Visual tracking using monocular camera + depth (supports grayscale input)
+# mono - Visual tracking using monocular camera (without scale, accurate rotation only)
+# multisensor - Unified cuNLS-based tracking; here the stereo pair + IMU (requires a cuNLS-enabled build)
 
-euroc_tracking_mode = cuvslam.Odometry.OdometryMode.Inertial
+euroc_tracking_mode = "inertial"
 
 # Configure tracker
-odom_cfg = cuvslam.Odometry.Config(
-    async_sba=False,
-    enable_observations_export=True,
-    enable_final_landmarks_export=True,
-    rectified_stereo_camera=False,
-    odometry_mode=euroc_tracking_mode
-)
-if euroc_tracking_mode == cuvslam.Odometry.OdometryMode.Multisensor:
+params = {
+    "odometry.enable_observations_export": True,
+    "odometry.enable_final_landmarks_export": True,
+    "odometry.sof.rectified_stereo_camera": False,
+    "odometry.odometry_mode": euroc_tracking_mode,
+}
+if euroc_tracking_mode == "multisensor":
     # No depth ids are needed because the rig contains an overlapping stereo pair; the IMU is fused automatically.
-    odom_cfg.multisensor_settings = cuvslam.Odometry.MultisensorSettings(depth_camera_ids=[])
+    params["odometry.multisensor_settings.depth_camera_ids"] = []
 
-uses_imu = euroc_tracking_mode in (
-    cuvslam.Odometry.OdometryMode.Inertial, cuvslam.Odometry.OdometryMode.Multisensor
-)
+uses_imu = euroc_tracking_mode in ("inertial", "multisensor")
 
 # Get camera rig
 rig = get_rig(sequence_path)
 
 # Initialize tracker
-tracker = cuvslam.Tracker(rig, cuvslam.Tracker.Mode.OdometryOnlyOffline, odom_cfg)
-print(f"cuVSLAM Tracker initilized with odometry mode: {odom_cfg.odometry_mode}")
+tracker = cuvslam.Tracker(rig, cuvslam.Tracker.Mode.OdometryOnlyOffline, params)
+print(f"cuVSLAM Tracker initilized with odometry mode: {tracker.get_params()['odometry.odometry_mode']}")
 
 # Track frames
 accel_data = None

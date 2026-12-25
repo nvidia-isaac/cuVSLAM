@@ -19,7 +19,7 @@ set(LIBS
     sof
     camera
     profiler
-    gflags::gflags
+    params
     jsoncpp::jsoncpp
 )
 

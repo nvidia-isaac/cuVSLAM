@@ -5,7 +5,7 @@ PyCuVSLAM provides Python bindings for the cuVSLAM (CUDA-accelerated Visual SLAM
 
 For global localization, in a saved map without a guess pose, see
 `doc/place_recognition.md <https://github.com/nvidia-isaac/cuVSLAM/blob/main/doc/place_recognition.md>`_.
-For large-scale maps, kept in a map file on disk with ``Slam.Config.map_path``, see
+For large-scale maps, kept in a map file on disk with the ``slam.map_path`` parameter, see
 `doc/large_scale_map.md <https://github.com/nvidia-isaac/cuVSLAM/blob/main/doc/large_scale_map.md>`_.
 
 .. toctree::

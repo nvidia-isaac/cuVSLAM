@@ -43,7 +43,6 @@ set(HEADERS
     selector_stereo.h
     sof.h
     sof_config.h
-    sof_config_gflags.h
     sof_create.h
     sof_mono_interface.h
     sof_multicamera_interface.h

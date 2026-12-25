@@ -29,14 +29,12 @@ for i in range(2):
     cameras.append(cam)
 rig = vslam.Rig(cameras=cameras, imus=[])
 # Create a tracker with horizontal (rectified) stereo camera; SLAM is disabled.
-odom_cfg = vslam.Odometry.Config(rectified_stereo_camera=True)
-tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, odom_cfg)
+tracker = vslam.Tracker(rig, vslam.Tracker.Mode.OdometryOnlyRealtime, {"odometry.sof.rectified_stereo_camera": True})
 
 print("cuVSLAM version:", vslam.get_version())
-print("Odometry.Config:")
-for attr in dir(odom_cfg):
-    if not callable(getattr(odom_cfg, attr)) and not attr.startswith("__"):
-        print(f"  {attr}: {getattr(odom_cfg, attr)}")
+print("Odometry parameters:")
+for key, value in tracker.get_params().items():
+    print(f"  {key}: {value}")
 
 # Create a synthetic stereo pair of RGB images as numpy arrays.
 # cuvslam will also work with pytorch tensors or other frameworks that support dlpack.

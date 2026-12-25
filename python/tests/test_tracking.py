@@ -31,10 +31,10 @@ class TestTracking(unittest.TestCase):
         imu = vslam.ImuCalibration()
         self.rig = vslam.Rig(cameras, [imu])
 
-    def make_tracker(self, rig, cfg):
-        """An odometry-only tracker, or a skip if this build lacks what cfg.odometry_mode needs."""
+    def make_tracker(self, rig, params):
+        """An odometry-only tracker, or a skip if this build lacks what odometry.odometry_mode needs."""
         try:
-            return vslam.Tracker(rig, TrackerMode.OdometryOnlyRealtime, cfg)
+            return vslam.Tracker(rig, TrackerMode.OdometryOnlyRealtime, params)
         except ValueError as e:
             if "requires a build with" in str(e):
                 self.skipTest(str(e))
@@ -42,13 +42,11 @@ class TestTracking(unittest.TestCase):
 
     def test_init_arguments(self):
         # accept partial, positional & keyword arguments
-        _ = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, vslam.Odometry.Config())
+        _ = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, {})
         _ = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime)
-        _ = vslam.Tracker(rig=self.rig, mode=TrackerMode.OdometryOnlyRealtime,
-                          odom_config=vslam.Odometry.Config())
+        _ = vslam.Tracker(rig=self.rig, mode=TrackerMode.OdometryOnlyRealtime, params={})
         _ = vslam.Tracker(rig=self.rig, mode=TrackerMode.OdometryOnlyRealtime)
-        _ = vslam.Tracker(rig=self.rig, mode=TrackerMode.OdometryWithSlamRealtime,
-                          slam_config=vslam.Slam.Config())
+        _ = vslam.Tracker(rig=self.rig, mode=TrackerMode.OdometryWithSlamRealtime, params={})
 
         with self.assertRaises(TypeError):
             vslam.Tracker()  # type: ignore # missing required argument "rig"
@@ -63,35 +61,43 @@ class TestTracking(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "SLAM is not enabled"):
             _ = tracker.slam
 
-        tracker_with_slam = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamRealtime,
-                                          slam_config=vslam.Slam.Config())
+        tracker_with_slam = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamRealtime)
         self.assertTrue(tracker_with_slam.is_slam_enabled())
         self.assertIsInstance(tracker_with_slam.slam, vslam.Slam)
 
-    def test_init_mode_must_match_configs(self):
-        # The mode and the configurations have to say the same thing. The tracker checks them
-        # instead of rewriting them, so a disagreement is an error rather than a silent override.
-        offline = vslam.Odometry.Config(async_sba=False)
-        blocking_slam = vslam.Slam.Config(sync_mode=True)
+    def test_init_mode_sets_sba_async_and_reproduce_mode(self):
+        # The mode says whether bundle adjustment and SLAM run in the background, so it sets odometry.sba.async
+        # and slam.reproduce_mode. A param that contradicts it is an error rather than a silent override.
+        params = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime).get_params()
+        self.assertTrue(params["odometry.sba.async"])
+        params = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline).get_params()
+        self.assertFalse(params["odometry.sba.async"])
+        params = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamRealtime).get_params()
+        self.assertTrue(params["odometry.sba.async"])
+        self.assertFalse(params["slam.reproduce_mode"])
+        params = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline).get_params()
+        self.assertFalse(params["odometry.sba.async"])
+        self.assertTrue(params["slam.reproduce_mode"])
 
-        with self.assertRaisesRegex(ValueError, "async_sba"):
-            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline, vslam.Odometry.Config())
-        with self.assertRaisesRegex(ValueError, "async_sba"):
-            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, offline)
+        with self.assertRaisesRegex(ValueError, "sba.async"):
+            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline, {"odometry.sba.async": True})
+        with self.assertRaisesRegex(ValueError, "sba.async"):
+            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, {"odometry.sba.async": False})
 
-        with self.assertRaisesRegex(ValueError, "sync_mode"):
-            vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, offline, vslam.Slam.Config())
-        with self.assertRaisesRegex(ValueError, "sync_mode"):
-            vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamRealtime,
-                          vslam.Odometry.Config(), blocking_slam)
+        with self.assertRaisesRegex(ValueError, "reproduce_mode"):
+            vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, {"slam.reproduce_mode": False})
+        with self.assertRaisesRegex(ValueError, "reproduce_mode"):
+            vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamRealtime, {"slam.reproduce_mode": True})
 
-        # A SLAM configuration is meaningless without a SLAM mode.
-        with self.assertRaisesRegex(ValueError, "slam_config must be null"):
-            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline, offline, blocking_slam)
+        # The odometry-only modes skip slam.* keys, so there is no SLAM for them to configure.
+        odometry_only = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline, {"slam.reproduce_mode": False})
+        self.assertFalse(odometry_only.is_slam_enabled())
+        self.assertNotIn("slam.reproduce_mode", odometry_only.get_params())
 
-        # The combinations that agree are accepted.
-        _ = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline, offline)
-        _ = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, offline, blocking_slam)
+        # Params that repeat what the mode sets are accepted.
+        _ = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyOffline, {"odometry.sba.async": False})
+        _ = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline,
+                          {"odometry.sba.async": False, "slam.reproduce_mode": True})
 
     @unittest.skip("TODO: add a check that cameras don't have the same pose")
     def test_init_same_cameras(self):
@@ -114,16 +120,12 @@ class TestTracking(unittest.TestCase):
     def test_init_inertial_no_imus(self):
         # don't accept rig with no IMUs in inertial mode
         self.rig.imus = []
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Inertial
         with self.assertRaises(ValueError):
-            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, cfg)
+            vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, {"odometry.odometry_mode": "inertial"})
 
     def test_init_multiple_imus(self):
         # don't accept rig with multiple IMUs
         self.rig.imus = [vslam.ImuCalibration(), vslam.ImuCalibration()]
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Inertial
         with self.assertRaises(ValueError):
             vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime)
 
@@ -135,8 +137,7 @@ class TestTracking(unittest.TestCase):
             vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime)
 
     def test_tracking(self):
-        modes = [vslam.Odometry.OdometryMode.Multicamera, vslam.Odometry.OdometryMode.Inertial,
-                 vslam.Odometry.OdometryMode.Mono, vslam.Odometry.OdometryMode.RGBD]
+        modes = ["multicamera", "inertial", "mono", "rgbd"]
         synthetic_images = [np.zeros((480, 640), dtype=np.uint8) for _ in range(self.num_cameras)]
         synthetic_masks = [np.ones((480, 640), dtype=np.uint8) for _ in range(self.num_cameras)]
         synthetic_depths = [np.random.randint(0, 1024, size=(480, 640), dtype=np.uint16)]
@@ -145,15 +146,14 @@ class TestTracking(unittest.TestCase):
             for with_mask in [False, True]:
                 with self.subTest(mode=mode, with_mask=with_mask):
                     print(f"Testing mode={mode}, with_mask={with_mask}")
-                    cfg = vslam.Odometry.Config()
-                    cfg.odometry_mode = mode
-                    cfg.rgbd_settings.depth_scale_factor = 1000.0
-                    cfg.rgbd_settings.depth_camera_id = 0
-                    cfg.rgbd_settings.enable_depth_stereo_tracking = False
-                    tracker = self.make_tracker(self.rig, cfg)
+                    tracker = self.make_tracker(self.rig, {
+                        "odometry.odometry_mode": mode,
+                        "odometry.rgbd_settings.depth_scale_factor": 1000.0,
+                        "odometry.rgbd_settings.depth_camera_id": 0,
+                        "odometry.rgbd_settings.enable_depth_stereo_tracking": False})
                     for i in range(60):
                         # Add 10 IMU measurements between frames
-                        if mode == vslam.Odometry.OdometryMode.Inertial:
+                        if mode == "inertial":
                             for j in range(10):
                                 imu = vslam.ImuMeasurement()
                                 imu.timestamp_ns = i * 1000 + j * 100
@@ -164,7 +164,7 @@ class TestTracking(unittest.TestCase):
                                 tracker.register_imu_measurement(0, imu)
                         odom_pose, slam_pose = tracker.track(
                             (i + 1) * 1000, synthetic_images, synthetic_masks if with_mask else None,
-                            synthetic_depths if mode == vslam.Odometry.OdometryMode.RGBD else None)
+                            synthetic_depths if mode == "rgbd" else None)
                         self.assertIs(slam_pose, None)
                         if odom_pose.world_from_rig:
                             np.testing.assert_array_almost_equal(
@@ -174,7 +174,7 @@ class TestTracking(unittest.TestCase):
                                 odom_pose.world_from_rig.pose.translation, [0.0, 0.0, 0.0],
                                 err_msg=f"iteration {i}")
                             # TODO: fix gravity
-                            # if mode == vslam.Odometry.OdometryMode.Inertial:
+                            # if mode == "inertial":
                             #     gravity = tracker.odometry.get_last_gravity()
                             #     if gravity is not None:
                             #         self.assertAlmostEqual(gravity[1], 9.81, msg=f"iteration {i}")
@@ -184,31 +184,28 @@ class TestTracking(unittest.TestCase):
         depth = np.full((480, 640), 1000, dtype=np.uint16)
 
         with self.subTest(variant="single RGB-D"):
-            config = vslam.Odometry.Config(
-                odometry_mode=vslam.Odometry.OdometryMode.Multisensor,
-                multisensor_settings=vslam.Odometry.MultisensorSettings(
-                    depth_camera_ids=[0], depth_scale_factor=1000.0))
+            params = {"odometry.odometry_mode": "multisensor",
+                      "odometry.multisensor_settings.depth_camera_ids": [0],
+                      "odometry.multisensor_settings.depth_scale_factor": 1000.0}
             rig = vslam.Rig([self.rig.cameras[0]])
-            tracker = self.make_tracker(rig, config)
+            tracker = self.make_tracker(rig, params)
             tracker.track(1000, [image], depths=[depth])
             tracker.track(2000, [image], depths=[depth])
 
         with self.subTest(variant="stereo without depth"):
-            config = vslam.Odometry.Config(
-                odometry_mode=vslam.Odometry.OdometryMode.Multisensor)
+            params = {"odometry.odometry_mode": "multisensor"}
             rig = vslam.Rig(self.rig.cameras)
-            tracker = self.make_tracker(rig, config)
+            tracker = self.make_tracker(rig, params)
             stereo_images = [image.copy(), image.copy()]
             tracker.track(1000, stereo_images)
             tracker.track(2000, stereo_images)
 
         with self.subTest(variant="single RGB-D with IMU"):
-            config = vslam.Odometry.Config(
-                odometry_mode=vslam.Odometry.OdometryMode.Multisensor,
-                multisensor_settings=vslam.Odometry.MultisensorSettings(
-                    depth_camera_ids=[0], depth_scale_factor=1000.0))
+            params = {"odometry.odometry_mode": "multisensor",
+                      "odometry.multisensor_settings.depth_camera_ids": [0],
+                      "odometry.multisensor_settings.depth_scale_factor": 1000.0}
             rig = vslam.Rig([self.rig.cameras[0]], [vslam.ImuCalibration()])
-            tracker = self.make_tracker(rig, config)
+            tracker = self.make_tracker(rig, params)
             for frame in range(2):
                 frame_start_ns = frame * 1100
                 for sample in range(10):
@@ -220,20 +217,16 @@ class TestTracking(unittest.TestCase):
                 tracker.track(frame_start_ns + 1000, [image], depths=[depth])
 
     def test_multisensor_requires_depth_or_overlap(self):
-        config = vslam.Odometry.Config(
-            odometry_mode=vslam.Odometry.OdometryMode.Multisensor)
+        params = {"odometry.odometry_mode": "multisensor"}
         rig = vslam.Rig([self.rig.cameras[0]])
         with self.assertRaisesRegex(ValueError, "at least one RGB-D camera.*or one camera pair"):
-            vslam.Tracker(rig, TrackerMode.OdometryOnlyRealtime, config)
+            vslam.Tracker(rig, TrackerMode.OdometryOnlyRealtime, params)
 
     def test_multisensor_rejects_duplicate_depth_camera_ids(self):
-        config = vslam.Odometry.Config(
-            odometry_mode=vslam.Odometry.OdometryMode.Multisensor,
-            multisensor_settings=vslam.Odometry.MultisensorSettings(
-                depth_camera_ids=[0, 0]))
+        params = {"odometry.odometry_mode": "multisensor", "odometry.multisensor_settings.depth_camera_ids": [0, 0]}
         rig = vslam.Rig([self.rig.cameras[0]])
         with self.assertRaisesRegex(ValueError, "duplicate camera id"):
-            vslam.Tracker(rig, TrackerMode.OdometryOnlyRealtime, config)
+            vslam.Tracker(rig, TrackerMode.OdometryOnlyRealtime, params)
 
     def test_multisensor_stereo_with_distortion(self):
         # Without depth, distorted cameras are supported. With this distortion, tracking the same images
@@ -244,8 +237,7 @@ class TestTracking(unittest.TestCase):
         distorted_cameras = data.generate_stereo_camera(640, 480, baseline=0.25)
         for cam in distorted_cameras:
             cam.distortion = vslam.Distortion(vslam.Distortion.Model.Brown, [k1, 0, 0, 0, 0])
-        config = vslam.Odometry.Config(odometry_mode=vslam.Odometry.OdometryMode.Multisensor)
-        tracker = self.make_tracker(vslam.Rig(distorted_cameras), config)
+        tracker = self.make_tracker(vslam.Rig(distorted_cameras), {"odometry.odometry_mode": "multisensor"})
 
         for i in range(steps):
             images, z = img.generate_zoomed_images(i)
@@ -256,90 +248,12 @@ class TestTracking(unittest.TestCase):
             np.testing.assert_allclose(pose.translation, [0, 0, z], atol=0.05, err_msg=f"frame {i}")
             np.testing.assert_allclose(pose.rotation, [0, 0, 0, 1], atol=0.01, err_msg=f"frame {i}")
 
-    def _run_keyframe_overrides(self, mode, overrides, use_gpu=vslam.is_cuda_build()):
-        """Track a fixed feature-rich frame repeatedly, applying a per-frame keyframe override.
-
-        ``overrides`` is one entry per frame: None for automatic selection, True/False to force the
-        keyframe decision. Returns the list of per-frame ``keyframe`` flags reported by odometry.
-        """
-        img = data.ImageGenerator(self.rig.cameras, 10)
-        # Reuse one feature-rich frame so the scene is near-static: the automatic selector sees a
-        # high survivor ratio and would naturally pick non-keyframes after the first frame.
-        static_images, _ = img.generate_zoomed_images(0)
-
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = mode
-        cfg.use_gpu = use_gpu
-        cfg.enable_observations_export = True  # required so get_state() (and its keyframe flag) is available
-        odometry = vslam.Odometry(self.rig, cfg)
-
-        keyframes = []
-        for i, override in enumerate(overrides):
-            internals = None
-            if override is not None:
-                internals = vslam.Odometry.Internals()
-                internals.kf_override_frame_selection = override
-            # timestamps stay well under kf_max_timedelta_between_kfs_s (60 s) so the time-based
-            # keyframe rule never fires on its own.
-            odometry.track((i + 1) * 1_000_000, static_images, internals=internals)
-            keyframes.append(odometry.get_state().keyframe)
-        return keyframes
-
-    def test_keyframe_override_forces_decision(self):
-        # Multicamera mode routes keyframe selection through KFSelector, which honors
-        # kf_override_frame_selection. Forcing the decision must override automatic selection.
-        num_frames = 6
-        mode = vslam.Odometry.OdometryMode.Multicamera
-
-        forced_kf = self._run_keyframe_overrides(mode, [True] * num_frames)
-        forced_non_kf = self._run_keyframe_overrides(mode, [None] + [False] * (num_frames - 1))
-        automatic = self._run_keyframe_overrides(mode, [None] * num_frames)
-
-        # Forcing True makes every frame a keyframe.
-        self.assertTrue(all(forced_kf), f"override=True should force keyframes, got {forced_kf}")
-        # Forcing False makes every frame after the first a non-keyframe.
-        self.assertTrue(forced_non_kf[0], "first frame is a keyframe under automatic selection")
-        self.assertFalse(any(forced_non_kf[1:]), f"override=False should force non-keyframes, got {forced_non_kf}")
-        # Same input frames, opposite results: the override is what flips the decision.
-        for i in range(1, num_frames):
-            self.assertNotEqual(forced_kf[i], forced_non_kf[i],
-                                f"override should flip the keyframe decision at frame {i}")
-        # The override also changes the automatic decision: the near-static scene yields at least one
-        # automatic non-keyframe, yet forcing True keyframes every frame.
-        self.assertIn(False, automatic, "near-static scene should produce at least one automatic non-keyframe")
-
-    def test_keyframe_override_forces_decision_in_mono(self):
-        # Mono mode uses SelectorMono internally, and kf_override_frame_selection must still force
-        # the reported keyframe decision.
-        num_frames = 6
-        mode = vslam.Odometry.OdometryMode.Mono
-
-        for use_gpu in [False, True]:
-            with self.subTest(use_gpu=use_gpu):
-                if use_gpu and not vslam.is_cuda_build():
-                    self.skipTest("use_gpu needs a CUDA build")
-                forced_kf = self._run_keyframe_overrides(mode, [True] * num_frames, use_gpu)
-                forced_non_kf = self._run_keyframe_overrides(mode, [None] + [False] * (num_frames - 1), use_gpu)
-                automatic = self._run_keyframe_overrides(mode, [None] * num_frames, use_gpu)
-
-                self.assertTrue(all(forced_kf), f"override=True should force Mono keyframes, got {forced_kf}")
-                self.assertTrue(forced_non_kf[0], "first frame is a keyframe under automatic selection")
-                self.assertFalse(any(forced_non_kf[1:]),
-                                 f"override=False should force Mono non-keyframes, got {forced_non_kf}")
-                for i in range(1, num_frames):
-                    self.assertNotEqual(forced_kf[i], forced_non_kf[i],
-                                        f"override should flip the Mono keyframe decision at frame {i}")
-                self.assertIn(False, automatic,
-                              "near-static Mono scene should produce at least one automatic non-keyframe")
-
     def test_get_observations_and_landmarks(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.enable_observations_export = True
-        cfg.enable_landmarks_export = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, cfg)
+        params = {"odometry.odometry_mode": "multicamera", "odometry.enable_observations_export": True,
+                  "odometry.enable_landmarks_export": True}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, params)
 
         # Track a few frames to build up features
         for i in range(5):
@@ -365,10 +279,8 @@ class TestTracking(unittest.TestCase):
     def test_get_final_landmarks(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.enable_final_landmarks_export = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, cfg)
+        params = {"odometry.odometry_mode": "multicamera", "odometry.enable_final_landmarks_export": True}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, params)
 
         for i in range(5):
             images, _ = img.generate_zoomed_images(i)
@@ -378,9 +290,7 @@ class TestTracking(unittest.TestCase):
         self.assertIsInstance(final, dict)
 
     def test_get_gravity_non_inertial(self):
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, cfg)
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryOnlyRealtime, {"odometry.odometry_mode": "multicamera"})
 
         images = [np.zeros((480, 640), dtype=np.uint8) for _ in range(self.num_cameras)]
         tracker.track(1000, images)
@@ -392,12 +302,8 @@ class TestTracking(unittest.TestCase):
     def test_slam_metrics(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.async_sba = False
-        s_cfg = vslam.Slam.Config()
-        s_cfg.sync_mode = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, cfg, s_cfg)
+        params = {"odometry.odometry_mode": "multicamera"}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, params)
 
         for i in range(3):
             images, _ = img.generate_zoomed_images(i)
@@ -411,12 +317,8 @@ class TestTracking(unittest.TestCase):
     def test_slam_loop_closure_poses(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.async_sba = False
-        s_cfg = vslam.Slam.Config()
-        s_cfg.sync_mode = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, cfg, s_cfg)
+        params = {"odometry.odometry_mode": "multicamera"}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, params)
 
         for i in range(3):
             images, _ = img.generate_zoomed_images(i)
@@ -429,12 +331,8 @@ class TestTracking(unittest.TestCase):
     def test_slam_get_all_poses(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.async_sba = False
-        s_cfg = vslam.Slam.Config()
-        s_cfg.sync_mode = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, cfg, s_cfg)
+        params = {"odometry.odometry_mode": "multicamera"}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, params)
 
         for i in range(5):
             images, _ = img.generate_zoomed_images(i)
@@ -449,13 +347,8 @@ class TestTracking(unittest.TestCase):
     def test_slam_pose_graph(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.async_sba = False
-        s_cfg = vslam.Slam.Config()
-        s_cfg.sync_mode = True
-        s_cfg.enable_reading_internals = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, cfg, s_cfg)
+        params = {"odometry.odometry_mode": "multicamera", "slam.enable_reading_internals": True}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, params)
 
         for i in range(5):
             images, _ = img.generate_zoomed_images(i)
@@ -469,13 +362,8 @@ class TestTracking(unittest.TestCase):
     def test_slam_landmarks(self):
         img = data.ImageGenerator(self.rig.cameras, 10)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-        cfg.async_sba = False
-        s_cfg = vslam.Slam.Config()
-        s_cfg.sync_mode = True
-        s_cfg.enable_reading_internals = True
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, cfg, s_cfg)
+        params = {"odometry.odometry_mode": "multicamera", "slam.enable_reading_internals": True}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, params)
 
         for i in range(5):
             images, _ = img.generate_zoomed_images(i)
@@ -490,14 +378,8 @@ class TestTracking(unittest.TestCase):
         img = data.ImageGenerator(self.rig.cameras, 10)
         synthetic_images, _ = img.generate_zoomed_images(0)
 
-        cfg = vslam.Odometry.Config()
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Multicamera
-
-        cfg.async_sba = False
-        s_cfg = vslam.Slam.Config()
-        s_cfg.sync_mode = True
-
-        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, cfg, s_cfg)
+        params = {"odometry.odometry_mode": "multicamera"}
+        tracker = vslam.Tracker(self.rig, TrackerMode.OdometryWithSlamOffline, params)
 
         identity = vslam.Pose(translation=[0.0, 0.0, 0.0], rotation=[0.0, 0.0, 0.0, 1.0])
         odom_pose, slam_pose = tracker.track(1000, synthetic_images)

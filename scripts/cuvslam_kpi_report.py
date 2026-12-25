@@ -137,9 +137,9 @@ def odometry_mode_to_type(odometry_mode):
     """Convert odometry_mode string to dataset type.
 
     Args:
-        odometry_mode: String like "OdometryMode.Multicamera". The enum qualifier
-            is optional and matching is case-insensitive, so command-line values
-            like "multicamera" map the same way.
+        odometry_mode: An odometry.odometry_mode value like "multicamera". Matching
+            is case-insensitive and an enum qualifier is optional, so older stats
+            like "OdometryMode.Multicamera" map the same way.
 
     Returns:
         str: Dataset type (MCAM, MONO, VIO, RGBD, MSF)

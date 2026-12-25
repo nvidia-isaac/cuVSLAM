@@ -32,6 +32,7 @@
 #include "pnp/multicam_pnp.h"
 #include "profiler/profiler.h"
 
+#include "params/field.h"
 #include "slam/common/slam_common.h"
 #include "slam/map/map.h"
 #include "slam/slam/loop_closure_solver/iloop_closure_solver.h"
@@ -44,10 +45,37 @@ enum PoseGraphOptimizerType { Dummy, Simple };
 struct PoseGraphOptimizerOptions {
   PoseGraphOptimizerType type = Simple;
 };
+
+inline constexpr params::EnumName kPoseGraphOptimizerTypeNames[] = {
+    {"dummy", static_cast<int64_t>(PoseGraphOptimizerType::Dummy)},
+    {"simple", static_cast<int64_t>(PoseGraphOptimizerType::Simple)},
+};
+
+inline constexpr params::FieldInfo kPoseGraphOptimizerOptionsFields[] = {
+    params::Field<&PoseGraphOptimizerOptions::type>("type")
+        .Names(kPoseGraphOptimizerTypeNames)
+        .Tier(params::Tier::kDeveloper)
+        .Doc("The pose graph optimizer; dummy disables it."),
+};
+static_assert(params::FieldCount<PoseGraphOptimizerOptions>() == std::size(kPoseGraphOptimizerOptionsFields));
+
 struct SpatialIndexOptions {
   float cell_size = 0;
   int max_landmarks_in_cell = 100;
 };
+
+inline constexpr params::FieldInfo kSpatialIndexOptionsFields[] = {
+    params::Field<&SpatialIndexOptions::cell_size>("cell_size")
+        .Range(0, 1e6)
+        .Unit("m")
+        .Tier(params::Tier::kPublic)
+        .Doc("Size of a map cell; 0 selects it from the camera baseline."),
+    params::Field<&SpatialIndexOptions::max_landmarks_in_cell>("max_landmarks_in_cell")
+        .Range(1, 1e9)
+        .Tier(params::Tier::kDeveloper)
+        .Doc("Most landmarks in a map cell."),
+};
+static_assert(params::FieldCount<SpatialIndexOptions>() == std::size(kSpatialIndexOptionsFields));
 struct VOFrameData {
   FrameId frame_id;
   uint64_t timestamp_ns;          // timestamp of image (in microseconds)

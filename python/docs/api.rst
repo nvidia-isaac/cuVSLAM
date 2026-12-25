@@ -57,6 +57,18 @@ Data Structures
 .. autoclass:: Observation
    :members:
 
+Parameters
+----------
+
+``Tracker``, ``Odometry``, ``Slam`` and ``VprVocabularyBuilder`` take their settings as ``params``, a dict of keys
+and values such as ``{"odometry.odometry_mode": "inertial", "slam.max_pose_graph_nodes": 0}``.
+
+.. autofunction:: param_schema
+
+.. autofunction:: param_help
+
+.. autofunction:: resolve_params
+
 Functions
 ---------
 

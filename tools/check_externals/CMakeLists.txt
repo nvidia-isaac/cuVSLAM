@@ -19,7 +19,6 @@ set(LIBS
     log
     cuvslam_math
     GTest::gtest
-    gflags::gflags
     lmdb::lmdb
     )
 

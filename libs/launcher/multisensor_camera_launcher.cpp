@@ -20,44 +20,28 @@
 #include <sstream>
 #include <string>
 
-#include "gflags/gflags.h"
-
-// Multisensor flags. The depth-id list and stereo-tracking-for-depth toggle are NOT here —
-// they're owned by libs/launcher/multi_camera_launcher_base.cpp as -fig_depth_camera_ids and
-// -allow_stereo_track_for_depth (single source of truth for every launcher that builds a FIG).
-DEFINE_bool(multisensor_use_imu, false,
-            "Treat the rig as having a single IMU. When true the launcher auto-switches "
-            "sba_mode to inertial and registers the IMU callback.");
-DEFINE_double(multisensor_depth_scale, 1.0, "Depth scale factor (raw depth divided by this value yields meters)");
-
 namespace cuvslam::launcher {
 
-MultisensorCameraLauncher::MultisensorCameraLauncher(ICameraRig& cameraRig, const odom::Settings& svo_settings)
+MultisensorCameraLauncher::MultisensorCameraLauncher(ICameraRig& cameraRig, Setup& setup)
     // Multisensor mode always wants stereo tracking between depth-aligned cameras and other
     // cameras, so force the FIG to keep those edges regardless of the global flag.
-    : MultiCameraBaseLauncher(cameraRig, svo_settings, /*auto_allow_stereo_track_for_depth=*/true) {
+    : MultiCameraBaseLauncher(cameraRig, setup, /*auto_allow_stereo_track_for_depth=*/true), settings_(setup.odometry) {
   TraceMessage("Multisensor launcher is selected");
 }
 
-void MultisensorCameraLauncher::SetupTracker(const odom::Settings& svo_settings, bool use_gpu) {
+void MultisensorCameraLauncher::SetupTracker([[maybe_unused]] const odom::Settings& svo_settings, bool use_gpu) {
   // Resolve only the non-FIG flags here. depth_camera_ids and enable_depth_stereo_tracking are
   // already baked into the FIG (built in the base ctor) and into the depth-ingestion path
   // (BaseLauncher::launch -> isDepthCamera). We mirror them into MultisensorSettings so
   // MultisensorOdometry sees the exact same set the FIG and the launcher were built with.
-  odom::Settings effective = svo_settings;
+  // The tool's settings, resolved here before the odometry starts reading them.
+  odom::Settings& effective = settings_;
   odom::MultisensorSettings& ms = effective.multisensor_settings;
 
-  if (!gflags::GetCommandLineFlagInfoOrDie("multisensor_use_imu").is_default) {
-    ms.with_imu = FLAGS_multisensor_use_imu;
-  } else if (effective.sba_settings.mode == sba::InertialCPU || effective.sba_settings.mode == sba::InertialGPU) {
-    // Backwards compatibility: caller explicitly chose an inertial sba_mode but didn't set
-    // multisensor_use_imu — treat that as a request to enable IMU fusion.
-    ms.with_imu = true;
-  }
-
-  if (!gflags::GetCommandLineFlagInfoOrDie("multisensor_depth_scale").is_default) {
-    ms.depth_scale_factor = static_cast<float>(FLAGS_multisensor_depth_scale);
-  }
+  // The rig has an IMU when the caller says so, through the settings or --multisensor_use_imu; an inertial sba_mode
+  // asks for IMU fusion too.
+  ms.with_imu = ms.with_imu || setup_.options.multisensor_use_imu || effective.sba_settings.mode == sba::InertialCPU ||
+                effective.sba_settings.mode == sba::InertialGPU;
 
   // Sync depth_camera_ids with the FIG/ingestion source of truth (resolved once in the base ctor).
   ms.depth_camera_ids.clear();
@@ -93,10 +77,6 @@ void MultisensorCameraLauncher::SetupTracker(const odom::Settings& svo_settings,
     TraceMessage("%s", s.str().c_str());
   }
 
-  // Persist effective settings back into the launcher's stored copy so downstream code paths
-  // (per-frame settings, statistics, etc.) see the resolved configuration.
-  svo_settings_ = effective;
-
   tracker = std::make_unique<odom::MultisensorOdometry>(rig, fig, effective, use_gpu);
   if (ms.with_imu) {
     cameraRig_.registerIMUCallback(
@@ -105,10 +85,8 @@ void MultisensorCameraLauncher::SetupTracker(const odom::Settings& svo_settings,
   tracker->enable_stat(true);
 }
 
-bool MultisensorCameraLauncher::launch_vo(Isometry3T& delta, Matrix6T& pose_info,
-                                          const odom::TrackPerFrameSettings& per_frame) {
-  return tracker->track(curr_sources, depth_sources, curr_image_ptrs, prev_image_ptrs, masks_sources, delta, pose_info,
-                        per_frame);
+bool MultisensorCameraLauncher::launch_vo(Isometry3T& delta, Matrix6T& pose_info) {
+  return tracker->track(curr_sources, depth_sources, curr_image_ptrs, prev_image_ptrs, masks_sources, delta, pose_info);
 }
 
 const odom::IVisualOdometry::VOFrameStat& MultisensorCameraLauncher::last_vo_stat() {

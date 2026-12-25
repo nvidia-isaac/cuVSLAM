@@ -75,18 +75,24 @@ AsyncSlam::AsyncSlam(const camera::Rig& rig, const std::vector<CameraId>& camera
       vpr_enabled_(options.vpr_options.enabled),
       slam_(std::make_unique<LocalizerAndMapper>(rig, FeatureDescriptorType::kShiTomasi6, options.use_gpu)),
       tail_(options.retention_time_ms * 1'000'000ULL),
-      loop_closure_solver_(
-          CreateLoopClosureSolver(options.loop_closure_solver_type, RansacType::kPnP, !options.reproduce_mode, rig_)),
+      loop_closure_solver_(CreateLoopClosureSolver(
+          options.gt_align_mode ? LoopClosureSolverType::kDummy : options.loop_closure_solver_type, RansacType::kPnP,
+          !options.reproduce_mode, rig_)),
       throttling_time_ns_(options.throttling_time_ms * 1'000'000) {
   reproduce_mode_ = options.reproduce_mode;
 
   // no second thread here - safe access to all data
   slam_->SetReproduceMode(reproduce_mode_);
   slam_->SetLandmarksSpatialIndex(options.spatial_index_options);
-  slam_->SetPoseGraphOptimizerOptions(options.pgo_options);
+  // A map built from ground truth keeps every node, as it is: no pose graph optimization and no limit.
+  PoseGraphOptimizerOptions pgo_options = options.pgo_options;
+  if (options.gt_align_mode) {
+    pgo_options.type = PoseGraphOptimizerType::Dummy;
+  }
+  slam_->SetPoseGraphOptimizerOptions(pgo_options);
   slam_->SetActiveCameras(cameras_);
 
-  if (options.max_pose_graph_nodes) {
+  if (options.max_pose_graph_nodes && !options.gt_align_mode) {
     slam_->SetKeyframesLimit(options.max_pose_graph_nodes);
   }
   if (options.pose_for_frame_required) {
@@ -213,7 +219,7 @@ void AsyncSlam::TrackResult(const FrameId frameId, const int64_t timestamp_ns,
       const size_t queue_size = input_queue_.Size();
       TraceWarningIf(queue_size > options_.delay_warning_queue_size,
                      "SLAM is behind odometry: %zu commands are queued to the SLAM thread that is more than desired "
-                     "%u. Check SLAM settings: reduce max_map_size or increase throttling_time_ms.",
+                     "%u. Check SLAM settings: reduce slam.max_pose_graph_nodes or increase slam.throttling_time_ms.",
                      queue_size, options_.delay_warning_queue_size);
     }
     VO_ResetFrameData(frameId, timestamp_ns, track_data_);
@@ -246,7 +252,7 @@ void AsyncSlam::RecognizePlaceCmd::Execute(AsyncSlam& async_slam, FrameId, const
     return;
   }
   if (!async_slam.vpr_enabled_) {
-    finish_cb_(Result<Slam::PlaceRecognition>::Error("Place recognition is off: Slam::Config::use_vpr is false."));
+    finish_cb_(Result<Slam::PlaceRecognition>::Error("Place recognition is off: slam.vpr_options.enabled is false."));
     return;
   }
 

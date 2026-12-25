@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "params/field.h"
 #include "slam/common/slam_common.h"
 
 namespace cuvslam::slam::vpr {
@@ -61,6 +62,40 @@ struct VprOptions {
   /// Max frames kept in the map; 0 means unlimited.
   uint32_t max_entries = 0;
 };
+
+inline constexpr params::FieldInfo kVprOptionsFields[] = {
+    params::Field<&VprOptions::enabled>("enabled")
+        .Tier(params::Tier::kPublic)
+        .Doc("Enables visual place recognition; needs a TensorRT build, slam.use_gpu and slam.vpr_options.model_path."),
+    params::Field<&VprOptions::score_threshold>("score_threshold")
+        .Range(0, 1)
+        .Tier(params::Tier::kPublic)
+        .Doc("Lowest similarity at which place recognition reports a match."),
+    params::Field<&VprOptions::ratio_threshold>("ratio_threshold")
+        .Range(0, 1)
+        .Tier(params::Tier::kDeveloper)
+        .Doc("Ratio test against the best match elsewhere on the trajectory; 0 disables it."),
+    params::Field<&VprOptions::model_path>("model_path").Tier(params::Tier::kPublic).Doc("The AnyLoc TensorRT engine."),
+    params::Field<&VprOptions::vocabulary_size>("vocabulary_size")
+        .Range(1, 1e6)
+        .Tier(params::Tier::kDeveloper)
+        .Doc("VLAD cluster centers that AnyLoc fits."),
+    params::Field<&VprOptions::vocabulary_path>("vocabulary_path")
+        .Tier(params::Tier::kPublic)
+        .Doc("A vocabulary file VprVocabularyBuilder wrote; empty fits one per session."),
+    params::Field<&VprOptions::min_training_keyframes>("min_training_keyframes")
+        .Range(1, 1e9)
+        .Tier(params::Tier::kPublic)
+        .Doc("Keyframes a session maps before it fits its own vocabulary."),
+    params::Field<&VprOptions::max_training_keyframes>("max_training_keyframes")
+        .Range(1, 1e9)
+        .Tier(params::Tier::kPublic)
+        .Doc("Most keyframes a session fits its own vocabulary to."),
+    params::Field<&VprOptions::max_entries>("max_entries")
+        .Tier(params::Tier::kDeveloper)
+        .Doc("Most frames kept in the place recognition map; 0 means no limit."),
+};
+static_assert(params::FieldCount<VprOptions>() == std::size(kVprOptionsFields));
 
 struct VprMatch {
   bool found = false;                      ///< passed the score and ratio tests

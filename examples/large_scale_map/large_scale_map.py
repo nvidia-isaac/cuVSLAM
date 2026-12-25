@@ -56,11 +56,11 @@ def mib(folder):
 maps = os.path.join(tempfile.gettempdir(), 'cuvslam_large_scale_map')  # kept between runs, out of the source tree
 os.makedirs(maps, exist_ok=True)
 map_dir = os.path.join(maps, args.mode)
-odom_cfg = cuvslam.Odometry.Config(async_sba=False, rectified_stereo_camera=True)
-slam_cfg = cuvslam.Slam.Config(sync_mode=True, max_map_size=0)  # 0 keeps every keyframe, in both modes
+params = {'odometry.sof.rectified_stereo_camera': True,
+          'slam.max_pose_graph_nodes': 0}  # 0 keeps every keyframe, in both modes
 if args.mode == 'connected' and args.run == 'map':
-    slam_cfg.map_path = map_dir  # connected mode: the session maps into an LMDB map file in this folder
-tracker = cuvslam.Tracker(rig, cuvslam.Tracker.Mode.OdometryWithSlamOffline, odom_cfg, slam_cfg)
+    params['slam.map_path'] = map_dir  # connected mode: the session maps into an LMDB map file in this folder
+tracker = cuvslam.Tracker(rig, cuvslam.Tracker.Mode.OdometryWithSlamOffline, params)
 
 if args.run == 'map':
     for timestamp, images in frames():

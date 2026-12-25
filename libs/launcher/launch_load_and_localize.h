@@ -15,12 +15,13 @@
  * of the software or derivative works thereof, you agree to be bound by this License.
  */
 
+#include "launcher/launcher_options.h"
 #include "slam/async_slam/async_slam.h"
 #include "sof/image_context.h"
 
 namespace cuvslam::launcher {
 
 void LaunchLoadMapAndLocalize(slam::AsyncSlam& slam, int64_t timestamp_ns, const sof::Images& current_images,
-                              bool use_gpu);
+                              const Options& options, bool use_gpu);
 
 }  // namespace cuvslam::launcher

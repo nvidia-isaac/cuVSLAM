@@ -16,7 +16,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -37,7 +39,6 @@
 #include "nanobind/stl/vector.h"
 
 #include "cuvslam/cuvslam2.h"
-#include "cuvslam/cuvslam2_internal.h"
 #include "cuvslam/vpr_vocabulary_builder2.h"
 
 #define THROW_INVALID_ARG_IF(condition, message) \
@@ -85,17 +86,75 @@ auto bind_array_accessors(nb::class_<T>& cls, const char* name, std::array<Eleme
       doc);
 }
 
-// PyCuVSLAM prioritises convenience over the C++ defaults: observation and landmark export are on
-// unless the caller turns them off. Both the Odometry.Config constructor and Tracker's default
-// odometry config use these, so the two cannot drift apart.
-constexpr bool kPyDefaultEnableObservationsExport = true;
-constexpr bool kPyDefaultEnableLandmarksExport = true;
+// PyCuVSLAM prioritises convenience over the C++ defaults: observation and landmark export, and reading the SLAM
+// internals, are on unless the caller turns them off. Odometry, Slam and Tracker put these first, so the caller's
+// params win; each object skips the keys of the other component.
+const std::vector<ParamValue> kPyDefaultParams = {{"odometry.enable_observations_export", "true"},
+                                                  {"odometry.enable_landmarks_export", "true"},
+                                                  {"slam.enable_reading_internals", "true"}};
 
-Odometry::Config PyDefaultOdometryConfig() {
-  Odometry::Config cfg;
-  cfg.enable_observations_export = kPyDefaultEnableObservationsExport;
-  cfg.enable_landmarks_export = kPyDefaultEnableLandmarksExport;
-  return cfg;
+// Python values to parameters: each value is written as JSON text.
+// Converts `params` in order, up to the first item that doesn't convert; `failure` gets that item's exception.
+std::vector<ParamValue> ParamsPrefixFromDict(const nb::dict& params, std::exception_ptr* failure) {
+  std::vector<ParamValue> result;
+  const nb::object dumps = nb::module_::import_("json").attr("dumps");
+  result.reserve(params.size());
+  for (auto [key, value] : params) {
+    try {
+      const std::string name = nb::cast<std::string>(key);
+      // JSON has no NaN or infinity; json.dumps would write them anyway, and the parser would reject the text.
+      if (nb::isinstance<nb::float_>(value) && !std::isfinite(nb::cast<double>(value))) {
+        throw std::invalid_argument(name + ": must be a finite number");
+      }
+      result.push_back(ParamValue{name, nb::cast<std::string>(dumps(value))});
+    } catch (...) {
+      *failure = std::current_exception();
+      break;
+    }
+  }
+  return result;
+}
+
+std::vector<ParamValue> ParamsFromDict(const std::optional<nb::dict>& params) {
+  if (!params.has_value()) {
+    return {};
+  }
+  std::exception_ptr failure;
+  std::vector<ParamValue> result = ParamsPrefixFromDict(*params, &failure);
+  if (failure) {
+    std::rethrow_exception(failure);
+  }
+  return result;
+}
+
+// SetParams applies the values in order and stops at the first that fails. A value that doesn't convert stops them the
+// same way: the values before it apply, and an error among them is reported first.
+template <class Object>
+void SetParamsFromDict(Object& object, const nb::dict& params) {
+  std::exception_ptr failure;
+  const std::vector<ParamValue> converted = ParamsPrefixFromDict(params, &failure);
+  object.SetParams(converted);
+  if (failure) {
+    std::rethrow_exception(failure);
+  }
+}
+
+// Parameters to a dict of Python values, in their order.
+nb::dict ParamsToDict(const std::vector<ParamValue>& params) {
+  const nb::object loads = nb::module_::import_("json").attr("loads");
+  nb::dict result;
+  for (const ParamValue& param : params) {
+    result[param.key.c_str()] = loads(param.value);
+  }
+  return result;
+}
+
+// The Python defaults, then the caller's params.
+std::vector<ParamValue> PyParams(const std::optional<nb::dict>& params) {
+  std::vector<ParamValue> result = kPyDefaultParams;
+  const std::vector<ParamValue> caller = ParamsFromDict(params);
+  result.insert(result.end(), caller.begin(), caller.end());
+  return result;
 }
 
 constexpr const char* kRequestDroppedMsg = "The Slam was destroyed before it ran the request.";
@@ -386,6 +445,52 @@ NB_MODULE(_cuvslam, m) {
         "Whether the library is built with CUDA support. `use_gpu` defaults to this, and needs it.");
 
   m.def(
+      "resolve_params",
+      [](const std::optional<std::string>& edex, const std::optional<std::string>& cfg,
+         const std::optional<std::vector<std::string>>& profiles,
+         const std::optional<std::vector<std::string>>& sets) -> nb::dict {
+        ParamSources sources;
+        sources.edex = edex.value_or("");
+        sources.cfg = cfg.value_or("");
+        sources.profiles = profiles.value_or(std::vector<std::string>{});
+        sources.sets = sets.value_or(std::vector<std::string>{});
+        return ParamsToDict(ResolveParams(sources));
+      },
+      nb::kw_only(), nb::arg("edex") = nb::none(), nb::arg("cfg") = nb::none(), nb::arg("profiles") = nb::none(),
+      nb::arg("sets") = nb::none(),
+      "Merge parameter values from files and ``key=value`` strings.\n\n"
+      "The sources apply in this order, and a later one wins for the same key: the optional ``\"params\"`` object of "
+      "the EDEX header, the optional top-level ``\"params\"`` object of the .cfg file, the profiles (flat or nested "
+      "JSON), then ``sets``. Every key is checked against all components, so a misspelled key fails here. The EDEX "
+      "and .cfg files describe a dataset, so they cannot set where cuVSLAM writes: ``odometry.debug_dump_directory`` "
+      "and ``slam.map_path``.\n\n"
+      "Parameters:\n"
+      "    edex: Optional EDEX file\n"
+      "    cfg: Optional dataset .cfg file\n"
+      "    profiles: Optional list of profile files, applied in order\n"
+      "    sets: Optional list of ``key=value`` strings, as ``--set`` takes them; strings and enum names unquoted\n\n"
+      "Returns:\n"
+      "    dict: Keys and values in the order they apply, for the ``params`` argument of :class:`Odometry`, "
+      ":class:`Slam` and :class:`Tracker`.\n\n"
+      "Raises:\n"
+      "    ValueError: If a file can't be read, a key is unknown, a value doesn't parse or a dataset file sets an "
+      "output "
+      "location.");
+
+  m.def(
+      "param_schema", []() -> nb::object { return nb::module_::import_("json").attr("loads")(GetParamSchema()); },
+      "Describe every parameter.\n\n"
+      "Returns a dict keyed by the full key, such as ``odometry.sof.num_desired_tracks``. Each entry has ``type`` "
+      "(``bool``, ``int``, ``uint``, ``float``, ``enum``, ``string`` or ``int_list``), ``default``, ``tier`` "
+      "(``public``, ``fine_tunable`` or ``developer``), ``dynamic`` (True if ``set_params`` can change it while the "
+      "object runs) and ``doc``, and when they apply ``min``, ``max``, ``recommended``, ``values``, ``unit`` and "
+      "``effect``.");
+
+  m.def(
+      "param_help", [](const std::string& subtree) { return GetParamHelp(subtree); }, nb::arg("subtree") = "",
+      "Describe the parameters whose keys start with ``subtree``, as text for a ``--help-params`` option.");
+
+  m.def(
       "warm_up_gpu", []() { WarmUpGPU(); },
       "Warm up the GPU (CUDA runtime).\n\n"
       "It is not necessary to call it before the first call to cuvslam, "
@@ -616,135 +721,6 @@ NB_MODULE(_cuvslam, m) {
       "Estimates the rig pose from synchronized camera images and optional depth/IMU data.\n\n"
       "Use directly for odometry-only workflows, or access Tracker's instance through its `odometry` property.");
 
-  nb::enum_<Odometry::MulticameraMode>(odom_cls, "MulticameraMode", "Multicamera tracking modes")
-      .value("Performance", Odometry::MulticameraMode::Performance, "Optimized for speed")
-      .value("Precision", Odometry::MulticameraMode::Precision, "Optimized for accuracy")
-      .value("Moderate", Odometry::MulticameraMode::Moderate, "Balance between speed and accuracy");
-
-  nb::enum_<Odometry::OdometryMode>(odom_cls, "OdometryMode", "Sensor configurations supported by odometry")
-      .value("Multicamera", Odometry::OdometryMode::Multicamera,
-             "Uses multiple synchronized cameras, all cameras need to have frustum overlap with at least one another. "
-             "Simplest case: stereo camera pair.")
-      .value("Inertial", Odometry::OdometryMode::Inertial,
-             "Uses stereo camera and IMU measurements. A single stereo-camera with a single IMU is supported.")
-      .value("RGBD", Odometry::OdometryMode::RGBD,
-             "Uses RGB-D camera for tracking. A single RGB-D camera is supported. RGB & Depth images must be aligned.")
-      .value("Mono", Odometry::OdometryMode::Mono,
-             "Uses a single camera, tracking is accurate up to scale. Camera 0 is tracked as the rig, so its "
-             "rig_from_camera must be identity.")
-      .value("Multisensor", Odometry::OdometryMode::Multisensor,
-             "Unified multi-sensor mode. Tracks any number of cameras, grayscale or RGB, each with or without an "
-             "aligned depth image, plus an optional single IMU. Metric scale must come from at least one depth camera "
-             "or from at least one camera pair whose fields of view overlap according to the rig calibration. IMU "
-             "fusion turns on automatically when the rig contains an IMU.\n\n"
-             "Requirements (constructor raises ValueError otherwise):\n"
-             " - Build must have cuNLS enabled (-DUSE_CUNLS=ON).\n"
-             " - The rig must contain at least one depth camera listed in MultisensorSettings.depth_camera_ids, or at "
-             "least one camera pair with overlapping fields of view, computed from the camera intrinsics and "
-             "extrinsics. A single depth camera is valid, with or without an IMU. A single camera without depth, or "
-             "cameras without depth that do not overlap, are rejected.\n"
-             " - Cameras listed in MultisensorSettings.depth_camera_ids must use the pinhole model; other models emit "
-             "a warning and their depth is misaligned. Cameras without depth support every distortion model.\n"
-             " - Depth images passed to track() must be 2D uint16 ndarrays (cuVSLAM's C++ contract also accepts "
-             "FLOAT32, but the current PyCuVSLAM binding only exposes uint16); each depth image's camera_index must "
-             "appear in MultisensorSettings.depth_camera_ids.");
-
-  // Multisensor Settings class — describes available sensors at construction time for OdometryMode::Multisensor.
-  nb::class_<Odometry::MultisensorSettings>(
-      odom_cls, "MultisensorSettings",
-      "Settings for the unified Multisensor odometry mode.\n\n"
-      "Multisensor tracks cameras (grayscale or RGB) with or without depth, plus an optional single IMU. The rig needs "
-      "at least one depth camera or one camera pair with overlapping fields of view; see OdometryMode.Multisensor. "
-      "The fields here describe depth handling; IMU presence is auto-detected from `Rig.imus`.")
-      .def(nb::init<std::vector<int32_t>, float, bool>(), nb::kw_only(),
-           nb::arg("depth_camera_ids") = Odometry::MultisensorSettings{}.depth_camera_ids,
-           nb::arg("depth_scale_factor") = Odometry::MultisensorSettings{}.depth_scale_factor,
-           nb::arg("enable_depth_stereo_tracking") = Odometry::MultisensorSettings{}.enable_depth_stereo_tracking)
-      .def_rw("depth_camera_ids", &Odometry::MultisensorSettings::depth_camera_ids,
-              "Camera indices that supply depth images. Empty list = no depth; the rig then needs a camera pair with "
-              "overlapping fields of view.")
-      .def_rw("depth_scale_factor", &Odometry::MultisensorSettings::depth_scale_factor,
-              "Scale factor for depth measurements (applied uniformly to every depth camera).")
-      .def_rw("enable_depth_stereo_tracking", &Odometry::MultisensorSettings::enable_depth_stereo_tracking,
-              "Allow stereo 2D tracking between depth-aligned cameras and other cameras. "
-              "Default: True (multisensor mode benefits from cross-camera 2D tracks).")
-      .def("__repr__", [](const Odometry::MultisensorSettings& s) {
-        return nb::str(
-                   "cuvslam.Odometry.MultisensorSettings(depth_camera_ids={}, depth_scale_factor={}, "
-                   "enable_depth_stereo_tracking={})")
-            .format(s.depth_camera_ids, s.depth_scale_factor, s.enable_depth_stereo_tracking);
-      });
-
-  // RGBD Settings class
-  nb::class_<Odometry::RGBDSettings>(odom_cls, "RGBDSettings", "Settings for RGB-D odometry mode")
-      .def(nb::init<float, int, bool>(), nb::kw_only(),
-           nb::arg("depth_scale_factor") = Odometry::RGBDSettings{}.depth_scale_factor,
-           nb::arg("depth_camera_id") = Odometry::RGBDSettings{}.depth_camera_id,
-           nb::arg("enable_depth_stereo_tracking") = Odometry::RGBDSettings{}.enable_depth_stereo_tracking)
-      .def_rw("depth_scale_factor", &Odometry::RGBDSettings::depth_scale_factor, "Scale factor for depth measurements")
-      .def_rw("depth_camera_id", &Odometry::RGBDSettings::depth_camera_id,
-              "ID of the camera that the depth image is aligned with")
-      .def_rw("enable_depth_stereo_tracking", &Odometry::RGBDSettings::enable_depth_stereo_tracking,
-              "Whether to enable stereo tracking between depth-aligned camera and other cameras")
-      .def("__repr__", [](const Odometry::RGBDSettings& settings) {
-        return nb::str(
-                   "cuvslam.Odometry.RGBDSettings(depth_scale_factor={}, depth_camera_id={}, "
-                   "enable_depth_stereo_tracking={})")
-            .format(settings.depth_scale_factor, settings.depth_camera_id, settings.enable_depth_stereo_tracking);
-      });
-
-  nb::class_<Odometry::Config>(odom_cls, "Config", "Odometry configuration parameters")
-      // WARNING: the order of init arguments in this definition must coincide with the order in the structure
-      .def(nb::init<Odometry::MulticameraMode, Odometry::OdometryMode, bool, bool, bool, bool, bool, bool, bool, bool,
-                    float, std::string, bool, const Odometry::RGBDSettings&, const Odometry::MultisensorSettings&,
-                    float, float>(),
-           nb::kw_only(), nb::arg("multicam_mode") = Odometry::Config{}.multicam_mode,
-           nb::arg("odometry_mode") = Odometry::Config{}.odometry_mode, nb::arg("use_gpu") = Odometry::Config{}.use_gpu,
-           nb::arg("async_sba") = Odometry::Config{}.async_sba,
-           nb::arg("use_motion_model") = Odometry::Config{}.use_motion_model,
-           nb::arg("use_denoising") = Odometry::Config{}.use_denoising,
-           nb::arg("rectified_stereo_camera") = Odometry::Config{}.rectified_stereo_camera,
-           nb::arg("enable_observations_export") = kPyDefaultEnableObservationsExport,
-           nb::arg("enable_landmarks_export") = kPyDefaultEnableLandmarksExport,
-           nb::arg("enable_final_landmarks_export") = Odometry::Config{}.enable_final_landmarks_export,
-           nb::arg("max_frame_delta_s") = Odometry::Config{}.max_frame_delta_s,
-           nb::arg("debug_dump_directory") = Odometry::Config{}.debug_dump_directory,
-           nb::arg("debug_imu_mode") = Odometry::Config{}.debug_imu_mode,
-           nb::arg("rgbd_settings") = Odometry::Config{}.rgbd_settings,
-           nb::arg("multisensor_settings") = Odometry::Config{}.multisensor_settings,
-           nb::arg("min_depth") = Odometry::Config{}.min_depth, nb::arg("max_depth") = Odometry::Config{}.max_depth)
-      .def_rw("multicam_mode", &Odometry::Config::multicam_mode, "See :class:`Odometry.MulticameraMode`")
-      .def_rw("odometry_mode", &Odometry::Config::odometry_mode, "See :class:`Odometry.OdometryMode`")
-      .def_rw("use_gpu", &Odometry::Config::use_gpu, "Enable to use GPU acceleration")
-      .def_rw("async_sba", &Odometry::Config::async_sba, "Enable to run bundle adjustment asynchronously")
-      .def_rw("use_motion_model", &Odometry::Config::use_motion_model, "Enable to use motion model for pose prediction")
-      .def_rw("use_denoising", &Odometry::Config::use_denoising, "Enable to apply denoising to input images")
-      .def_rw("rectified_stereo_camera", &Odometry::Config::rectified_stereo_camera,
-              "Enable if stereo cameras are rectified and horizontally aligned")
-      .def_rw("enable_observations_export", &Odometry::Config::enable_observations_export,
-              "Enable to export landmark observations in images during tracking")
-      .def_rw("enable_landmarks_export", &Odometry::Config::enable_landmarks_export,
-              "Enable to export landmarks during tracking")
-      .def_rw("enable_final_landmarks_export", &Odometry::Config::enable_final_landmarks_export,
-              "Enable to export final landmarks. Also sets enable_landmarks_export and enable_observations_export.")
-      .def_rw("max_frame_delta_s", &Odometry::Config::max_frame_delta_s,
-              "Maximum time difference between frames in seconds")
-      .def_rw("debug_dump_directory", &Odometry::Config::debug_dump_directory,
-              "Directory for debug data dumps. If empty, no debug data will be dumped")
-      .def_rw("debug_imu_mode", &Odometry::Config::debug_imu_mode, "Enable IMU debug mode")
-      .def_rw("rgbd_settings", &Odometry::Config::rgbd_settings,
-              "Settings for RGB-D odometry mode. See :class:`Odometry.RGBDSettings`")
-      .def_rw("multisensor_settings", &Odometry::Config::multisensor_settings,
-              "Settings for Multisensor odometry mode. See :class:`Odometry.MultisensorSettings`")
-      .def_rw("min_depth", &Odometry::Config::min_depth,
-              "Minimum scene depth (meters) sampled along the epipolar curve for L2R tracking. "
-              "Used in every odometry mode that tracks between overlapping camera pairs (Multicamera, Inertial, "
-              "RGBD, Multisensor); ignored in Mono. Any negative value (e.g. -1) auto-detects from baseline.")
-      .def_rw("max_depth", &Odometry::Config::max_depth,
-              "Maximum scene depth (meters) sampled along the epipolar curve for L2R tracking. "
-              "Used in the same modes as min_depth. Any negative value (e.g. -1) auto-detects from baseline.");
-
-  // Odometry::State binding
   nb::class_<Odometry::State>(odom_cls, "State",
                               "Odometry state snapshot. Contains pose, observations, landmarks, etc.\n"
                               "Consumed by :meth:`Slam.track`.")
@@ -766,105 +742,32 @@ NB_MODULE(_cuvslam, m) {
                     s.gravity.has_value() ? s.gravity.value() : Odometry::Gravity{});
       });
 
-  // Internals binding - per-frame parameter overrides (stateless)
-  nb::class_<cuvslam::internal::Internals>(
-      odom_cls, "Internals",
-      "Per-frame tracking options (stateless).\n\n"
-      "These options apply only to the current track() call and do not affect subsequent frames.\n"
-      "Instantiate with Internals() and override only the fields you need.")
-      .def(nb::init<>())
-      // Feature Selection Settings
-      .def_rw("num_desired_tracks", &cuvslam::internal::Internals::num_desired_tracks,
-              "Number of desired feature tracks for this frame")
-      .def_rw("border_top", &cuvslam::internal::Internals::border_top, "Top border to ignore in pixels")
-      .def_rw("border_bottom", &cuvslam::internal::Internals::border_bottom, "Bottom border to ignore in pixels")
-      .def_rw("border_left", &cuvslam::internal::Internals::border_left, "Left border to ignore in pixels")
-      .def_rw("border_right", &cuvslam::internal::Internals::border_right, "Right border to ignore in pixels")
-      .def_rw("box3_prefilter", &cuvslam::internal::Internals::box3_prefilter, "Enable box filter preprocessing")
-      .def_rw("ransac_filter", &cuvslam::internal::Internals::ransac_filter, "Enable RANSAC filtering")
-      // Keyframe Settings
-      .def_rw("kf_survivor_from_last", &cuvslam::internal::Internals::kf_survivor_from_last,
-              "Keyframe selection threshold: survivor tracks percentage (0-100)")
-      .def_rw("kf_max_timedelta_between_kfs_s", &cuvslam::internal::Internals::kf_max_timedelta_between_kfs_s,
-              "Maximum time delta between consecutive keyframes (seconds)")
-      .def_rw("kf_override_frame_selection", &cuvslam::internal::Internals::kf_override_frame_selection,
-              "Optional per-frame keyframe decision. None uses automatic keyframe selection, True forces keyframe, "
-              "False forces non-keyframe.")
-      // PNP Settings
-      .def_rw("vo_pnp_lambda", &cuvslam::internal::Internals::vo_pnp_lambda,
-              "Visual PNP Levenberg-Marquardt damping factor")
-      .def_rw("vo_pnp_huber", &cuvslam::internal::Internals::vo_pnp_huber, "Visual PNP Huber robustifier scale")
-      .def_rw("vo_pnp_max_iteration", &cuvslam::internal::Internals::vo_pnp_max_iteration,
-              "Maximum visual PNP solver iterations")
-      .def_rw("vo_pnp_recalculate_cov", &cuvslam::internal::Internals::vo_pnp_recalculate_cov,
-              "Whether visual PNP recomputes covariance after a successful solve")
-      .def_rw("vo_pnp_filter_new_observations", &cuvslam::internal::Internals::vo_pnp_filter_new_observations,
-              "Whether visual PNP filters observations per camera")
-      .def_rw("vo_pnp_max_obs_per_camera", &cuvslam::internal::Internals::vo_pnp_max_obs_per_camera,
-              "Maximum visual PNP observations per camera")
-      .def_rw("vo_pnp_point_z_thresh", &cuvslam::internal::Internals::vo_pnp_point_z_thresh,
-              "Minimum visual PNP landmark z-depth")
-      .def_rw("vo_pnp_min_observations", &cuvslam::internal::Internals::vo_pnp_min_observations,
-              "Minimum observations required for visual PNP")
-      .def_rw("vo_pnp_cost_thresh", &cuvslam::internal::Internals::vo_pnp_cost_thresh,
-              "Visual PNP convergence threshold")
-      .def_rw("inertial_stereo_pnp_lambda", &cuvslam::internal::Internals::inertial_stereo_pnp_lambda,
-              "Inertial-mode stereo fallback PNP Levenberg-Marquardt damping factor")
-      .def_rw("inertial_stereo_pnp_huber", &cuvslam::internal::Internals::inertial_stereo_pnp_huber,
-              "Inertial-mode stereo fallback PNP Huber robustifier scale")
-      .def_rw("inertial_stereo_pnp_max_iteration", &cuvslam::internal::Internals::inertial_stereo_pnp_max_iteration,
-              "Maximum inertial-mode stereo fallback PNP solver iterations")
-      .def_rw("inertial_stereo_pnp_recalculate_cov", &cuvslam::internal::Internals::inertial_stereo_pnp_recalculate_cov,
-              "Whether inertial-mode stereo fallback PNP recomputes covariance after a successful solve")
-      .def_rw("inertial_stereo_pnp_filter_new_observations",
-              &cuvslam::internal::Internals::inertial_stereo_pnp_filter_new_observations,
-              "Whether inertial-mode stereo fallback PNP filters observations per camera")
-      .def_rw("inertial_stereo_pnp_max_obs_per_camera",
-              &cuvslam::internal::Internals::inertial_stereo_pnp_max_obs_per_camera,
-              "Maximum inertial-mode stereo fallback PNP observations per camera")
-      .def_rw("inertial_stereo_pnp_point_z_thresh", &cuvslam::internal::Internals::inertial_stereo_pnp_point_z_thresh,
-              "Minimum inertial-mode stereo fallback PNP landmark z-depth")
-      .def_rw("inertial_stereo_pnp_min_observations",
-              &cuvslam::internal::Internals::inertial_stereo_pnp_min_observations,
-              "Minimum observations required for inertial-mode stereo fallback PNP")
-      .def_rw("inertial_stereo_pnp_cost_thresh", &cuvslam::internal::Internals::inertial_stereo_pnp_cost_thresh,
-              "Inertial-mode stereo fallback PNP convergence threshold")
-      // Inertial PNP Settings
-      .def_rw("imu_pnp_robustifier_scale", &cuvslam::internal::Internals::imu_pnp_robustifier_scale,
-              "Inertial PNP robustifier scale")
-      .def_rw("imu_pnp_max_iteration", &cuvslam::internal::Internals::imu_pnp_max_iteration,
-              "Maximum inertial PNP solver iterations")
-      .def_rw("imu_pnp_min_observations", &cuvslam::internal::Internals::imu_pnp_min_observations,
-              "Minimum observations required for inertial PNP")
-      // ICP Settings
-      .def_rw("icp_lambda", &cuvslam::internal::Internals::icp_lambda, "ICP Levenberg-Marquardt damping factor")
-      .def_rw("icp_huber_vis", &cuvslam::internal::Internals::icp_huber_vis,
-              "ICP visual reprojection Huber robustifier scale")
-      .def_rw("icp_huber_depth", &cuvslam::internal::Internals::icp_huber_depth, "ICP depth Huber robustifier scale")
-      .def_rw("icp_max_iteration", &cuvslam::internal::Internals::icp_max_iteration,
-              "Maximum ICP solver iterations without depth pyramid")
-      .def_rw("icp_cost_thresh", &cuvslam::internal::Internals::icp_cost_thresh, "ICP convergence threshold")
-      .def_rw("icp_min_scale_level", &cuvslam::internal::Internals::icp_min_scale_level,
-              "Finest ICP pyramid level to process")
-      .def_rw("icp_max_scale_level", &cuvslam::internal::Internals::icp_max_scale_level,
-              "Coarsest ICP pyramid level to start from")
-      .def_rw("icp_num_iters_per_scale", &cuvslam::internal::Internals::icp_num_iters_per_scale,
-              "ICP iterations per pyramid level")
-      .def_rw("icp_blending_alpha", &cuvslam::internal::Internals::icp_blending_alpha,
-              "Blending weight between visual and depth ICP residuals")
-      .def("__repr__", [](const cuvslam::internal::Internals& o) {
-        return nb::str("Internals(num_desired_tracks={}, kf_survivor_from_last={}, ...)")
-            .format(o.num_desired_tracks, o.kf_survivor_from_last);
-      });
-
   // Odometry class methods
-  odom_cls.def(nb::init<const Rig&, const Odometry::Config&>(), nb::arg("rig"), nb::arg("cfg") = Odometry::Config{})
+  odom_cls
+      .def(
+          "__init__",
+          [](Odometry* self, const Rig& rig, const std::optional<nb::dict>& params) {
+            new (self) Odometry(rig, PyParams(params));
+          },
+          nb::arg("rig"), nb::arg("params") = nb::none(),
+          "Construct odometry for a camera rig.\n\n"
+          "``odometry.odometry_mode`` selects what data odometry expects: ``multicamera`` (default), ``inertial`` "
+          "(stereo camera and the rig's IMU), ``rgbd`` (``odometry.rgbd_settings.depth_camera_id`` names the camera "
+          "the depth image is aligned with), ``mono`` (camera 0 is tracked as the rig, so its rig_from_camera must "
+          "be identity) or ``multisensor`` (needs a cuNLS build).\n\n"
+          "Parameters:\n"
+          "    rig: Camera rig configuration\n"
+          "    params: Optional dict of parameter values, such as ``{'odometry.odometry_mode': 'inertial'}``; the "
+          "others keep their defaults, see :func:`cuvslam.param_schema`. Keys of other components, such as "
+          "``slam.*``, are checked and skipped. Unlike C++, Python turns ``odometry.enable_observations_export`` and "
+          "``odometry.enable_landmarks_export`` on unless ``params`` turns them off.\n\n"
+          "Raises:\n"
+          "    ValueError: If the rig or a parameter is invalid.")
       .def(
           "track",
           [](Odometry& self, int64_t timestamp, const std::vector<nb::ndarray<nb::ro>>& images,
              const std::optional<std::vector<nb::ndarray<nb::ro>>>& masks = std::nullopt,
-             const std::optional<std::vector<nb::ndarray<nb::ro>>>& depths = std::nullopt,
-             const std::optional<cuvslam::internal::Internals>& internals = std::nullopt) -> PoseEstimate {
+             const std::optional<std::vector<nb::ndarray<nb::ro>>>& depths = std::nullopt) -> PoseEstimate {
             if (masks.has_value()) {
               THROW_INVALID_ARG_IF(masks->size() != images.size() && !masks->empty(),
                                    "If the masks vector is not empty, its size must match the images vector size. "
@@ -878,10 +781,9 @@ NB_MODULE(_cuvslam, m) {
                                               : Odometry::ImageSet();
             auto depth_set = depths.has_value() ? ImageSetFromNDArrays(depths.value(), timestamp, ArrayType::Depth)
                                                 : Odometry::ImageSet();
-            return self.Track(image_set, mask_set, depth_set, internals.has_value() ? &*internals : nullptr);
+            return self.Track(image_set, mask_set, depth_set);
           },
           nb::arg("timestamp"), nb::arg("images"), nb::arg("masks") = nb::none(), nb::arg("depths") = nb::none(),
-          nb::arg("internals") = nb::none(),
           "Track a rig pose using current image frame.\n\n"
           "Synchronously tracks current image frame and returns a PoseEstimate.\n\n"
           "By default, this function uses visual odometry to compute a pose.\n"
@@ -895,7 +797,7 @@ NB_MODULE(_cuvslam, m) {
           "should be within 1 millisecond.\n\n"
           "Images (masks, depth images, etc.) can be numpy arrays or tensors, both GPU (CUDA) and CPU.\n"
           "All data must be of the same type (either GPU or CPU).\n"
-          "This is not the same as `odom_config.use_gpu` - if odometry uses GPU for computations,\n"
+          "This is not the same as ``odometry.use_gpu`` - if odometry uses GPU for computations,\n"
           "images etc. can still be either CPU or GPU arrays/tensors. The reverse does not hold:\n"
           "odometry with `use_gpu` disabled only accepts CPU arrays/tensors.\n\n"
           "The images etc. must be in the same order as cameras in the rig.\n"
@@ -907,8 +809,7 @@ NB_MODULE(_cuvslam, m) {
           "    masks: Optional list of 2D uint8 numpy arrays containing masks for the images. Non-zero pixels are\n"
           "        excluded from feature tracking and, in RGBD and Multisensor modes, from depth. A mask may have a\n"
           "        different resolution than its image; it is resized with nearest-neighbor interpolation.\n"
-          "    depths: Optional list of numpy arrays containing depth images\n"
-          "    options: Optional per-frame options that override default settings for this call only\n\n"
+          "    depths: Optional list of numpy arrays containing depth images\n\n"
           "Returns:\n"
           "    :class:`PoseEstimate` object with the computed pose. If tracking fails, `world_from_rig` is `None`.")
       .def(
@@ -933,12 +834,12 @@ NB_MODULE(_cuvslam, m) {
           },
           nb::arg("camera_index"),
           "Get an array of observations from the last VO frame.\n\n"
-          "Requires `enable_observations_export=True` in :class:`Odometry.Config`.")
+          "Requires ``odometry.enable_observations_export``, on by default in Python.")
       .def(
           "get_last_landmarks", [](Odometry& self) -> std::vector<Landmark> { return self.GetLastLandmarks(); },
           "Get an array of landmarks from the last VO frame.\n\n"
           "Landmarks are 3D points in the rig frame of the last VO frame.\n"
-          "Requires `enable_landmarks_export=True` in :class:`Odometry.Config`.")
+          "Requires ``odometry.enable_landmarks_export``, on by default in Python.")
       .def(
           "get_last_gravity",
           [](const Odometry& self) -> nb::object {
@@ -957,7 +858,7 @@ NB_MODULE(_cuvslam, m) {
           [](const Odometry& self) -> std::unordered_map<uint64_t, Vector3f> { return self.GetFinalLandmarks(); },
           "Get all final landmarks from all frames.\n\n"
           "Landmarks are 3D points in the odometry start frame.\n"
-          "Requires `enable_final_landmarks_export=True` in :class:`Odometry.Config`.")
+          "Requires ``odometry.enable_final_landmarks_export``.")
       .def(
           "get_state",
           [](const Odometry& self) -> Odometry::State {
@@ -973,41 +874,19 @@ NB_MODULE(_cuvslam, m) {
           "Primary cameras are the ones where observations are always present.\n"
           "The list is required to initialize Slam.")
       .def(
-          "apply_expert_parameters",
-          [](Odometry& self, const nb::dict& parameters) {
-            std::vector<cuvslam::internal::InternalParameter> params;
-            params.reserve(parameters.size());
-            // Materialise strings so string_views remain valid for the duration of the call.
-            std::vector<std::string> keys, values;
-            keys.reserve(parameters.size());
-            values.reserve(parameters.size());
-            for (auto [k, v] : parameters) {
-              keys.push_back(nb::cast<std::string>(k));
-              values.push_back(nb::cast<std::string>(v));
-              params.push_back({keys.back(), values.back()});
-            }
-            self.ApplyPersistentInternalParameters(params);
-          },
-          nb::arg("parameters"),
-          "Apply expert parameters by string key/value pairs.\n\n"
-          "Allows tuning internal runtime settings after tracker creation. Unknown keys log a\n"
-          "warning and are ignored. Invalid values raise RuntimeError.\n\n"
-          "Supported keys:\n\n"
-          "  SBA (all modes):\n"
-          "    ``sba.num_sba_frames``, ``sba.num_inertial_sba_frames``, ``sba.num_fixed_sba_frames``,\n"
-          "    ``sba.num_sba_iterations``, ``sba.robustifier_scale``, ``sba.use_sba_winsorizer``\n\n"
-          "  StateMachine / IMU gravity (Inertial mode only):\n"
-          "    ``sm.gravity_update_period_ns``, ``sm.max_integration_time_ns``,\n"
-          "    ``sm.min_num_kf_for_gravity``, ``sm.min_time_period_ns``, ``sm.max_time_period_ns``\n\n"
-          "Note: ``sba.async`` and ``sba.mode`` are construction-time only; set them in\n"
-          ":class:`Odometry.Config` before creating the tracker.\n\n"
-          "Example::\n\n"
-          "    odometry.apply_expert_parameters({\n"
-          "        'sba.num_sba_frames': '5',\n"
-          "        'sba.robustifier_scale': '0.3',\n"
-          "    })\n\n"
-          "Args:\n"
-          "    parameters (dict[str, str]): Map of key/value string pairs to apply.");
+          "set_params", [](Odometry& self, const nb::dict& params) { SetParamsFromDict(self, params); },
+          nb::arg("params"),
+          "Change parameters while odometry runs.\n\n"
+          "Only dynamic parameters can change, see :func:`cuvslam.param_schema`. Values apply key by key, in order, "
+          "and the next unit of work reads them: the next :meth:`track` or bundle adjustment.\n\n"
+          "Parameters:\n"
+          "    params: Dict of ``odometry.*`` keys and their values\n\n"
+          "Raises:\n"
+          "    ValueError: At the first key that is unknown, belongs to another component, is set at start or has an "
+          "invalid value. The keys before it stay applied, and the message names them.")
+      .def(
+          "get_params", [](const Odometry& self) { return ParamsToDict(self.GetParams()); },
+          "Get the values of all ``odometry.*`` parameters, sorted by key.");
 
   // Slam class must be defined before its nested enums/classes are bound to it.
   auto slam_cls = nb::class_<Slam>(
@@ -1016,7 +895,7 @@ NB_MODULE(_cuvslam, m) {
       "relocalization.\n\n"
       "Use directly for manual orchestration, or access Tracker's instance through its `slam` property.\n\n"
       "`save_map`, `flush_map`, `localize_in_map` and `recognize_place_by_frame` return a request, which tells when "
-      "SLAM has run it and what came of it. Unless `Slam.Config.sync_mode` is set, SLAM runs it on its own thread, "
+      "SLAM has run it and what came of it. Unless ``slam.reproduce_mode`` is set, SLAM runs it on its own thread, "
       "and the request is done some time after the call returns.");
 
   nb::enum_<Slam::DataLayer>(slam_cls, "DataLayer", "Data layer for SLAM")
@@ -1027,107 +906,6 @@ NB_MODULE(_cuvslam, m) {
   // currently we don't expose EnableReadingData()/DisableReadingData() to python,
   // so we only need layer names for ReadLandmarks() binding
   // .value("PoseGraph", Slam::DataLayer::PoseGraph, "Pose Graph");
-
-  nb::enum_<Slam::LoopClosureMode>(slam_cls, "LoopClosureMode", "Where loop closure looks for revisited places")
-      .value("LSI", Slam::LoopClosureMode::LSI, "Landmark spatial index search around the current pose estimate")
-      .value("VPR", Slam::LoopClosureMode::VPR, "At places proposed by visual place recognition; needs `use_vpr`");
-
-  nb::class_<Slam::VprSettings>(slam_cls, "VprSettings",
-                                "Visual place recognition settings, for `Slam.Config.use_vpr` and "
-                                "`VprVocabularyBuilder`")
-      .def(nb::init<std::string, float, std::string, uint32_t, uint32_t>(), nb::kw_only(),
-           nb::arg("model_path") = Slam::VprSettings{}.model_path,
-           nb::arg("score_threshold") = Slam::VprSettings{}.score_threshold,
-           nb::arg("vocabulary_path") = Slam::VprSettings{}.vocabulary_path,
-           nb::arg("vocabulary_min_keyframes") = Slam::VprSettings{}.vocabulary_min_keyframes,
-           nb::arg("vocabulary_max_keyframes") = Slam::VprSettings{}.vocabulary_max_keyframes)
-      .def_rw("model_path", &Slam::VprSettings::model_path,
-              "AnyLoc TensorRT engine, built by `cuvslam.build_anyloc_engine` or the `anyloc_engine` target. The "
-              "engine runs only on the GPU and TensorRT version that built it; otherwise constructing Slam or the "
-              "builder raises.")
-      .def_rw("score_threshold", &Slam::VprSettings::score_threshold,
-              "Minimum similarity in [0, 1] for place recognition to report a match.")
-      .def_rw("vocabulary_path", &Slam::VprSettings::vocabulary_path,
-              "Vocabulary file `VprVocabularyBuilder` wrote, shared by the sessions of one domain; empty fits one "
-              "per session. Needs `vocabulary_min_keyframes` and `vocabulary_max_keyframes` at their defaults. A "
-              "loaded map of another vocabulary keeps its VPR map unused.")
-      .def_rw("vocabulary_min_keyframes", &Slam::VprSettings::vocabulary_min_keyframes,
-              "Keyframes a session maps before fitting its own vocabulary; nothing is recognized before. At least 1.")
-      .def_rw("vocabulary_max_keyframes", &Slam::VprSettings::vocabulary_max_keyframes,
-              "Most keyframes a session fits its own vocabulary to, fitting early once it maps more. At least "
-              "`vocabulary_min_keyframes`.")
-      .def("__repr__", [](const Slam::VprSettings& settings) {
-        return nb::str(
-                   "cuvslam.Slam.VprSettings(model_path={}, score_threshold={}, vocabulary_path={}, "
-                   "vocabulary_min_keyframes={}, vocabulary_max_keyframes={})")
-            .format(settings.model_path, settings.score_threshold, settings.vocabulary_path,
-                    settings.vocabulary_min_keyframes, settings.vocabulary_max_keyframes);
-      });
-
-  nb::class_<Slam::Config>(slam_cls, "Config", "SLAM configuration parameters")
-      .def(nb::init<std::string, bool, bool, bool, bool, bool, float, float, uint32_t, uint32_t, uint32_t, uint32_t,
-                    bool, const Slam::VprSettings&, Slam::LoopClosureMode>(),
-           nb::kw_only(), nb::arg("map_path") = Slam::Config{}.map_path, nb::arg("use_gpu") = Slam::Config{}.use_gpu,
-           nb::arg("sync_mode") = Slam::Config{}.sync_mode,
-           nb::arg("enable_reading_internals") = true,  // enable by default; in Python convenience is a priority
-           nb::arg("planar_constraints") = Slam::Config{}.planar_constraints,
-           nb::arg("gt_align_mode") = Slam::Config{}.gt_align_mode,
-           nb::arg("map_cell_size") = Slam::Config{}.map_cell_size,
-           nb::arg("max_landmarks_distance") = Slam::Config{}.max_landmarks_distance,
-           nb::arg("max_map_size") = Slam::Config{}.max_map_size,
-           nb::arg("throttling_time_ms") = Slam::Config{}.throttling_time_ms,
-           nb::arg("retention_time_ms") = Slam::Config{}.retention_time_ms,
-           nb::arg("delay_warning_queue_size") = Slam::Config{}.delay_warning_queue_size,
-           nb::arg("use_vpr") = Slam::Config{}.use_vpr, nb::arg("vpr_settings") = Slam::Config{}.vpr_settings,
-           nb::arg("loop_closure_mode") = Slam::Config{}.loop_closure_mode)
-      .def_rw("map_path", &Slam::Config::map_path,
-              "If empty, map is kept in memory only. Else, map is synced to disk (LMDB) at this path, allowing "
-              "large-scale maps; if the path already exists it will be overwritten. `flush_map` saves the map there, "
-              "and `save_map` fails. To load an existing map, use `localize_in_map`; once it succeeds, the session "
-              "writes the loaded folder if `attach` is set, and no map file otherwise.")
-      .def_rw("use_gpu", &Slam::Config::use_gpu, "Whether to use GPU acceleration")
-      .def_rw("sync_mode", &Slam::Config::sync_mode,
-              "If true, localization and mapping run in the same thread as visual odometry")
-      .def_rw("enable_reading_internals", &Slam::Config::enable_reading_internals,
-              "Enable reading internal data from SLAM")
-      .def_rw("planar_constraints", &Slam::Config::planar_constraints,
-              "Modify poses so camera moves on a horizontal plane")
-      .def_rw("gt_align_mode", &Slam::Config::gt_align_mode, "Special mode for visual map building with ground truth")
-      .def_rw("map_cell_size", &Slam::Config::map_cell_size,
-              "Size of map cell (0 to auto-calculate from camera baseline)")
-      .def_rw("max_landmarks_distance", &Slam::Config::max_landmarks_distance,
-              "Maximum distance from camera to landmark for inclusion in map")
-      .def_rw("max_map_size", &Slam::Config::max_map_size,
-              "Maximum number of poses in SLAM pose graph (0 for unlimited)")
-      .def_rw("throttling_time_ms", &Slam::Config::throttling_time_ms,
-              "Minimum time between loop closure events in milliseconds")
-      .def_rw("retention_time_ms", &Slam::Config::retention_time_ms,
-              "How long the past is preserved. Maximum time to keep odometries delta history to be able "
-              "to process LocalizeInMap within timestamps from past.")
-      .def_rw("delay_warning_queue_size", &Slam::Config::delay_warning_queue_size,
-              "Length of the SLAM input queue at which cuVSLAM warns that SLAM is falling behind odometry. "
-              "Diagnostic only: exceeding it does not change tracking behavior, it only prints a warning (requires "
-              "verbosity Warning or higher, see set_verbosity). Default: 10 queued commands.")
-      .def_rw("use_vpr", &Slam::Config::use_vpr,
-              "Enable visual place recognition (AnyLoc); needs a USE_TENSORRT build, `use_gpu` and "
-              "`vpr_settings.model_path`. Its map is part of the SLAM map: `track` adds one frame per pose graph node, "
-              "bounded by `max_map_size`.")
-      .def_rw("vpr_settings", &Slam::Config::vpr_settings,
-              "Place recognition settings, see `Slam.VprSettings`; non-default vocabulary ones need `use_vpr`.")
-      .def_rw("loop_closure_mode", &Slam::Config::loop_closure_mode,
-              "Where loop closure looks for revisited places, see `Slam.LoopClosureMode`. `VPR` needs `use_vpr` and "
-              "`gt_align_mode` off, else constructing Slam raises ValueError.")
-      .def("__repr__", [](const Slam::Config& cfg) {
-        return nb::str(
-                   "cuvslam.Slam.Config(map_path={}, use_gpu={}, sync_mode={}, enable_reading_internals={}, "
-                   "planar_constraints={}, gt_align_mode={}, map_cell_size={}, max_landmarks_distance={}, "
-                   "max_map_size={}, throttling_time_ms={}, retention_time_ms={}, delay_warning_queue_size={}, "
-                   "use_vpr={}, vpr_settings={}, loop_closure_mode={})")
-            .format(cfg.map_path, cfg.use_gpu, cfg.sync_mode, cfg.enable_reading_internals, cfg.planar_constraints,
-                    cfg.gt_align_mode, cfg.map_cell_size, cfg.max_landmarks_distance, cfg.max_map_size,
-                    cfg.throttling_time_ms, cfg.retention_time_ms, cfg.delay_warning_queue_size, cfg.use_vpr,
-                    cfg.vpr_settings, cfg.loop_closure_mode);
-      });
 
   nb::class_<Slam::LocalizationSettings>(slam_cls, "LocalizationSettings", "Localization settings")
       // .def(nb::init<>())
@@ -1250,7 +1028,7 @@ NB_MODULE(_cuvslam, m) {
       });
 
 #define CUVSLAM_REQUEST_DOC                                                                                       \
-  "SLAM runs it on its own thread unless `Slam.Config.sync_mode` is set, in which case it is done when the call " \
+  "SLAM runs it on its own thread unless ``slam.reproduce_mode`` is set, in which case it is done when the call " \
   "that made it returns. The request does not keep its Slam alive: destroying the Slam first may drop it unrun."
   BindSlamRequest<bool>(slam_cls, "MapWriteRequest",
                         "Request made by :meth:`Slam.save_map` or :meth:`Slam.flush_map`.\n\n" CUVSLAM_REQUEST_DOC)
@@ -1287,16 +1065,23 @@ NB_MODULE(_cuvslam, m) {
 
   nb::class_<VprVocabularyBuilder>(
       m, "VprVocabularyBuilder",
-      "Fits the place recognition vocabulary of one operating domain, for `Slam.VprSettings.vocabulary_path`, as a "
-      "session fits its own, to images spread over recordings of the domain. Needs what `Slam.Config.use_vpr` "
+      "Fits the place recognition vocabulary of one operating domain, for ``slam.vpr_options.vocabulary_path``, as a "
+      "session fits its own, to images spread over recordings of the domain. Needs what ``slam.vpr_options.enabled`` "
       "needs.")
-      .def(nb::init<const Slam::VprSettings&>(), nb::arg("settings"),
-           "Load the engine of `settings.model_path`; sessions need an engine of the same network. "
-           "`vocabulary_min_keyframes` and `vocabulary_max_keyframes` are counted in images; the rest of `settings` "
-           "is ignored. Raises ValueError if `vocabulary_min_keyframes` is 0 or above `vocabulary_max_keyframes`, "
-           "and RuntimeError if the engine cannot be loaded.")
+      .def(
+          "__init__",
+          [](VprVocabularyBuilder* self, const std::optional<nb::dict>& params) {
+            new (self) VprVocabularyBuilder(ParamsFromDict(params));
+          },
+          nb::arg("params") = nb::none(),
+          "Load the engine of ``slam.vpr_options.model_path``; sessions need an engine of the same network. "
+          "``slam.vpr_options.vocabulary_size`` is the vocabulary's size, and "
+          "``slam.vpr_options.min_training_keyframes`` and ``max_training_keyframes`` are counted in images; "
+          "the other keys, ``slam.vpr_options.vocabulary_path`` among them, are checked and ignored. Raises ValueError "
+          "if a parameter is invalid or the minimum is "
+          "above the maximum, and RuntimeError if the engine cannot be loaded.")
       .def_prop_ro("capacity", &VprVocabularyBuilder::GetCapacity,
-                   "Most images fitted to, `Slam.VprSettings.vocabulary_max_keyframes`; spread them out")
+                   "Most images fitted to, ``slam.vpr_options.max_training_keyframes``; spread them out")
       .def(
           "add_image",
           [](VprVocabularyBuilder& self, const nb::ndarray<nb::ro>& image) {
@@ -1311,20 +1096,35 @@ NB_MODULE(_cuvslam, m) {
           "fails on it.")
       .def("save", &VprVocabularyBuilder::Save, nb::arg("path"), nb::call_guard<nb::gil_scoped_release>(),
            "Fit the vocabulary to the images added (first call only), then write it to `path`.\n\n"
-           "Raises ValueError with fewer than `vocabulary_min_keyframes` images, and RuntimeError if `path` cannot "
+           "Raises ValueError with fewer than ``slam.vpr_options.min_training_keyframes`` images, and RuntimeError "
+           "if `path` cannot "
            "be written.");
 
   // Slam class methods
   slam_cls
-      .def(nb::init<const Rig&, const std::vector<uint8_t>&, const Slam::Config&>(), nb::arg("rig"),
-           nb::arg("primary_cameras"), nb::arg("config") = Slam::Config{},
-           "Construct SLAM for a camera rig.\n\n"
-           "Parameters:\n"
-           "    rig: Camera rig configuration\n"
-           "    primary_cameras: Distinct, non-empty list of indices of rig cameras, each in 0..255\n"
-           "    config: SLAM configuration\n"
-           "Raises TypeError if an index is not an integer in 0..255, and ValueError if the rig,\n"
-           "primary_cameras or config are invalid.")
+      .def(
+          "__init__",
+          [](Slam* self, const Rig& rig, const std::vector<uint8_t>& primary_cameras,
+             const std::optional<nb::dict>& params) { new (self) Slam(rig, primary_cameras, PyParams(params)); },
+          nb::arg("rig"), nb::arg("primary_cameras"), nb::arg("params") = nb::none(),
+          "Construct SLAM for a camera rig.\n\n"
+          "Parameters:\n"
+          "    rig: Camera rig configuration\n"
+          "    primary_cameras: Distinct, non-empty list of indices of rig cameras, each in 0..255\n"
+          "    params: Optional dict of parameter values, such as ``{'slam.reproduce_mode': True}``; the others keep "
+          "their defaults, see :func:`cuvslam.param_schema`. Keys of other components, such as ``odometry.*``, are "
+          "checked and skipped. Unlike C++, Python turns ``slam.enable_reading_internals`` on unless ``params`` "
+          "turns it off.\n"
+          "Raises TypeError if an index is not an integer in 0..255, and ValueError if the rig,\n"
+          "primary_cameras or a parameter are invalid.")
+      .def(
+          "set_params", [](Slam& self, const nb::dict& params) { SetParamsFromDict(self, params); }, nb::arg("params"),
+          "Change parameters while SLAM runs. Only dynamic parameters can change; SLAM has none yet.\n\n"
+          "Raises:\n"
+          "    ValueError: At the first key that fails; the keys before it stay applied.")
+      .def(
+          "get_params", [](const Slam& self) { return ParamsToDict(self.GetParams()); },
+          "Get the values of all ``slam.*`` parameters, sorted by key.")
       .def("track", &Slam::Track, nb::arg("state"), nb::arg("gt_pose") = nullptr,
            "Update SLAM pose based on Odometry state and past SLAM loop closures.\n\n"
            "This method should be called after each successful Odometry.track() call.\n"
@@ -1366,7 +1166,7 @@ NB_MODULE(_cuvslam, m) {
           "It fails while the session writes its map in place (`map_path`, or `localize_in_map` with `attach`): "
           "`flush_map` saves it there. It also fails for the folder of a map that `localize_in_map` loaded and the "
           "folders that contain it.\n"
-          "Unless `Slam.Config.sync_mode` is set, the map is saved on the SLAM thread after this call returns.\n\n"
+          "Unless ``slam.reproduce_mode`` is set, the map is saved on the SLAM thread after this call returns.\n\n"
           "Parameters:\n"
           "    folder_name: Folder name where SLAM database will be saved\n"
           "Returns:\n"
@@ -1381,7 +1181,7 @@ NB_MODULE(_cuvslam, m) {
           "Write all unsaved data of the map to its map file: `map_path`, or the folder that `localize_in_map` "
           "attached.\n\n"
           "The file then holds the whole map, and mapping goes on as before. It fails without one.\n"
-          "Unless `Slam.Config.sync_mode` is set, the map is written on the SLAM thread after this call returns.\n\n"
+          "Unless ``slam.reproduce_mode`` is set, the map is written on the SLAM thread after this call returns.\n\n"
           "Returns:\n"
           "    A :class:`Slam.MapWriteRequest`, whose `result()` tells whether the map was flushed")
       .def(
@@ -1398,12 +1198,12 @@ NB_MODULE(_cuvslam, m) {
           nb::arg("folder_name"), nb::arg("timestamp_ns"), nb::arg("guess_pose").none(), nb::arg("images"),
           nb::arg("settings"), nb::arg("attach") = false,
           "Localize in the existing database (map).\n\n"
-          "If ``Slam.Config.sync_mode`` is false, work is queued for the background slam thread, and the request "
-          "is done when localization finishes. If ``Slam.Config.sync_mode`` is true, localization runs immediately "
+          "If ```slam.reproduce_mode``` is false, work is queued for the background slam thread, and the request "
+          "is done when localization finishes. If ```slam.reproduce_mode``` is true, localization runs immediately "
           "before this call returns.\n"
           "Finds the rig pose in the saved map. If successful, replace current map with saved one.\n"
-          "With guess_pose=None, it needs `Slam.Config.use_vpr` and a map saved with it.\n"
-          "It fails if the map has more nodes than `Slam.Config.max_map_size` (0: no limit), and for the folder of "
+          "With guess_pose=None, it needs ``slam.vpr_options.enabled`` and a map saved with it.\n"
+          "It fails if the map has more nodes than ``slam.max_pose_graph_nodes`` (0: no limit), and for the folder of "
           "the map file this session writes; `flush_map` saves that one.\n"
           "Parameters:\n"
           "    folder_name: Folder containing the saved SLAM map\n"
@@ -1498,29 +1298,30 @@ NB_MODULE(_cuvslam, m) {
   tracker_cls
       .def(
           "__init__",
-          [](Tracker* self, const Rig& rig, Tracker::Mode mode, const std::optional<Odometry::Config>& odom_config,
-             const std::optional<Slam::Config>& slam_config) {
-            // An omitted config means the Python default, which is not the C++ default.
-            const Odometry::Config odometry_config = odom_config.value_or(PyDefaultOdometryConfig());
-            new (self) Tracker(rig, mode, odometry_config, slam_config.has_value() ? &*slam_config : nullptr);
+          [](Tracker* self, const Rig& rig, Tracker::Mode mode, const std::optional<nb::dict>& params) {
+            new (self) Tracker(rig, mode, PyParams(params));
           },
-          nb::arg("rig"), nb::arg("mode"), nb::arg("odom_config") = nb::none(), nb::arg("slam_config") = nb::none(),
-          "Initialize the cuVSLAM system. Each `Odometry.OdometryMode` has specific `rig` requirements.\n\n"
-          "`mode` picks whether SLAM runs and whether the bundle adjuster and SLAM get threads of their own. It has "
-          "to agree with the configurations: a realtime mode needs `odom_config.async_sba == True` and "
-          "`slam_config.sync_mode == False`, an offline mode needs the opposite. The tracker checks these rather than "
-          "changing them, so what you configure is what runs. Both fields default to the realtime values, so the "
-          "offline modes need configurations that say so.\n\n"
+          nb::arg("rig"), nb::arg("mode"), nb::arg("params") = nb::none(),
+          "Initialize the cuVSLAM system. Each ``odometry.odometry_mode`` has specific `rig` requirements, see "
+          ":class:`Odometry`.\n\n"
+          "`mode` picks whether SLAM runs and whether the bundle adjuster and SLAM get threads of their own: it sets "
+          "``odometry.sba.async`` and ``slam.reproduce_mode``, so `params` need not and must not contradict it. In the "
+          "SLAM modes the tracker also turns on ``odometry.enable_observations_export`` and "
+          "``odometry.enable_landmarks_export``, which SLAM needs. ``slam.gt_align_mode`` requires standalone "
+          "Odometry and Slam instances.\n\n"
           "Parameters:\n"
           "    rig: Camera rig configuration\n"
           "    mode: What to run, and whether to run it in the background, see :class:`cuvslam.Tracker.Mode`\n"
-          "    odom_config: Optional odometry configuration (uses defaults if omitted)\n"
-          "    slam_config: SLAM configuration, used only in the SLAM modes; None uses the SLAM defaults, which suit "
-          "`Mode.OdometryWithSlamRealtime`. Must be None in the odometry-only modes. `gt_align_mode` requires "
-          "standalone Odometry and Slam instances.\n\n"
+          "    params: Optional dict of parameter values for odometry and SLAM, such as "
+          "``{'odometry.odometry_mode': 'inertial', 'slam.max_pose_graph_nodes': 500}``; ``slam.*`` keys are checked "
+          "and skipped in the odometry-only modes. See :func:`cuvslam.resolve_params` and "
+          ":func:`cuvslam.param_schema`. Unlike C++, Python turns ``odometry.enable_observations_export`` and "
+          "``odometry.enable_landmarks_export`` on; ``params`` can turn them off only in the odometry-only modes, "
+          "because SLAM reads them. Python also turns ``slam.enable_reading_internals`` on unless ``params`` turns it "
+          "off."
+          "\n\n"
           "Raises:\n"
-          "    ValueError: If the rig is invalid, if a configuration disagrees with `mode`, or if `slam_config` is "
-          "given in an odometry-only mode.")
+          "    ValueError: If the rig or a parameter is invalid, or a parameter contradicts `mode`.")
       .def(
           "track",
           [](Tracker& self, int64_t timestamp, const std::vector<nb::ndarray<nb::ro>>& images,
@@ -1561,7 +1362,7 @@ NB_MODULE(_cuvslam, m) {
           "should be within 1 millisecond.\n\n"
           "Images (masks, depth images, etc.) can be numpy arrays or tensors, both GPU (CUDA) and CPU.\n"
           "All data must be of the same type (either GPU or CPU).\n"
-          "This is not the same as `odom_config.use_gpu` - if odometry uses GPU for computations,\n"
+          "This is not the same as ``odometry.use_gpu`` - if odometry uses GPU for computations,\n"
           "images etc. can still be either CPU or GPU arrays/tensors. The reverse does not hold:\n"
           "odometry with `use_gpu` disabled only accepts CPU arrays/tensors.\n\n"
           "The images etc. must be in the same order as cameras in the rig.\n"
@@ -1604,6 +1405,17 @@ NB_MODULE(_cuvslam, m) {
           "    imu_measurement: IMU measurement to register\n\n"
           "Raises:\n"
           "    ValueError: If IMU fusion is disabled or if called out of the order of timestamps.")
+      .def(
+          "set_params", [](Tracker& self, const nb::dict& params) { SetParamsFromDict(self, params); },
+          nb::arg("params"),
+          "Change parameters while the tracker runs.\n\n"
+          "Sends ``odometry.*`` keys to the odometry and ``slam.*`` keys to SLAM, see :meth:`Odometry.set_params`. A "
+          "``slam.*`` key is an error in the odometry-only modes.\n\n"
+          "Raises:\n"
+          "    ValueError: At the first key that fails; the keys before it stay applied.")
+      .def(
+          "get_params", [](const Tracker& self) { return ParamsToDict(self.GetParams()); },
+          "Get the values of all odometry parameters, then those of SLAM when it is enabled.")
       .def("is_slam_enabled", &Tracker::IsSlamEnabled, "Return whether this tracker owns a SLAM instance.")
       .def_prop_ro(
           "odometry", [](const Tracker& self) -> const Odometry& { return self.GetOdometry(); },

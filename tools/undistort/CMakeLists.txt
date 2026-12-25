@@ -26,7 +26,7 @@ set(LIBS
     common
     log
     jsoncpp::jsoncpp
-    gflags::gflags
+    params
     ${OpenCV_LIBS}
 )
 

@@ -12,11 +12,13 @@
 # By using, reproducing, modifying, distributing, performing, or displaying any portion or element
 # of the software or derivative works thereof, you agree to be bound by this License.
 
-import os
-import tempfile
 import unittest
 import numpy as np
 import cuvslam as vslam
+
+
+def mono_rig():
+    return vslam.Rig([vslam.Camera(size=[640, 480], principal=[320, 240], focal=[320.0, 320.0])])
 
 
 class TestBindings(unittest.TestCase):
@@ -331,178 +333,32 @@ class TestBindings(unittest.TestCase):
         self.assertEqual(lm.id, 7)
         np.testing.assert_array_equal(lm.coords, [1.0, 2.0, 3.0])
 
-    def test_rgbd_settings_default(self):
-        s = vslam.Odometry.RGBDSettings()
-        self.assertEqual(s.depth_scale_factor, 1.0)
-        self.assertEqual(s.depth_camera_id, -1)
-        self.assertFalse(s.enable_depth_stereo_tracking)
+    def test_odometry_default_params(self):
+        params = vslam.Odometry(mono_rig()).get_params()
+        self.assertEqual(params["odometry.sof.multicam_mode"], "precision")
+        self.assertEqual(params["odometry.odometry_mode"], "multicamera")
+        self.assertEqual(params["odometry.use_gpu"], vslam.is_cuda_build())
+        self.assertTrue(params["odometry.sba.async"])
+        self.assertTrue(params["odometry.use_prediction"])
+        self.assertFalse(params["odometry.sof.box3_prefilter"])
+        self.assertFalse(params["odometry.sof.rectified_stereo_camera"])
+        # Python turns the exports on, unlike C++
+        self.assertTrue(params["odometry.enable_observations_export"])
+        self.assertTrue(params["odometry.enable_landmarks_export"])
+        self.assertFalse(params["odometry.enable_final_landmarks_export"])
+        self.assertEqual(params["odometry.max_frame_delta_s"], 1.0)
+        self.assertEqual(params["odometry.debug_dump_directory"], "")
+        self.assertFalse(params["odometry.debug_imu_mode"])
 
-    def test_rgbd_settings_constructor(self):
-        s = vslam.Odometry.RGBDSettings(
-            depth_scale_factor=5000.0,
-            depth_camera_id=0,
-            enable_depth_stereo_tracking=True,
-        )
-        self.assertEqual(s.depth_scale_factor, 5000.0)
-        self.assertEqual(s.depth_camera_id, 0)
-        self.assertTrue(s.enable_depth_stereo_tracking)
+        self.assertEqual(params["odometry.rgbd_settings.depth_scale_factor"], 1.0)
+        self.assertEqual(params["odometry.rgbd_settings.depth_camera_id"], -1)
+        self.assertFalse(params["odometry.rgbd_settings.enable_depth_stereo_tracking"])
 
-        # unnamed parameters are not supported (kw_only)
-        with self.assertRaises(TypeError):
-            vslam.Odometry.RGBDSettings(5000.0, 0, True)  # type: ignore
-
-    def test_rgbd_settings_assignment(self):
-        s = vslam.Odometry.RGBDSettings()
-        s.depth_scale_factor = 5000.0
-        s.depth_camera_id = 2
-        s.enable_depth_stereo_tracking = True
-        self.assertEqual(s.depth_scale_factor, 5000.0)
-        self.assertEqual(s.depth_camera_id, 2)
-        self.assertTrue(s.enable_depth_stereo_tracking)
-
-    def test_odometry_config_constructor(self):
-        # Test default constructor
-        cfg = vslam.Odometry.Config()
-        self.assertEqual(cfg.multicam_mode, vslam.Odometry.MulticameraMode.Precision)
-        self.assertEqual(cfg.odometry_mode, vslam.Odometry.OdometryMode.Multicamera)
-        self.assertEqual(cfg.use_gpu, vslam.is_cuda_build())
-        self.assertTrue(cfg.async_sba)
-        self.assertTrue(cfg.use_motion_model)
-        self.assertFalse(cfg.use_denoising)
-        self.assertFalse(cfg.rectified_stereo_camera)
-        self.assertTrue(cfg.enable_observations_export)
-        self.assertTrue(cfg.enable_landmarks_export)
-        self.assertFalse(cfg.enable_final_landmarks_export)
-        self.assertEqual(cfg.max_frame_delta_s, 1.0)
-        self.assertEqual(cfg.debug_dump_directory, "")
-        self.assertFalse(cfg.debug_imu_mode)
-
-        # Test constructor with keyword arguments
-        # Adjacent bool params must alternate True/False to catch any ordering bugs
-        cfg = vslam.Odometry.Config(
-            multicam_mode=vslam.Odometry.MulticameraMode.Performance,
-            odometry_mode=vslam.Odometry.OdometryMode.Inertial,
-            use_gpu=True,
-            async_sba=False,
-            use_motion_model=True,
-            use_denoising=False,
-            rectified_stereo_camera=True,
-            enable_observations_export=False,
-            enable_landmarks_export=True,
-            enable_final_landmarks_export=False,
-            max_frame_delta_s=0.5,
-            debug_dump_directory="/tmp/debug",
-            debug_imu_mode=True,
-        )
-        self.assertEqual(cfg.multicam_mode, vslam.Odometry.MulticameraMode.Performance)
-        self.assertEqual(cfg.odometry_mode, vslam.Odometry.OdometryMode.Inertial)
-        self.assertTrue(cfg.use_gpu)
-        self.assertFalse(cfg.async_sba)
-        self.assertTrue(cfg.use_motion_model)
-        self.assertFalse(cfg.use_denoising)
-        self.assertTrue(cfg.rectified_stereo_camera)
-        self.assertFalse(cfg.enable_observations_export)
-        self.assertTrue(cfg.enable_landmarks_export)
-        self.assertFalse(cfg.enable_final_landmarks_export)
-        self.assertEqual(cfg.max_frame_delta_s, 0.5)
-        self.assertEqual(cfg.debug_dump_directory, "/tmp/debug")
-        self.assertTrue(cfg.debug_imu_mode)
-
-        # test rgbd_settings passthrough
-        cfg2 = vslam.Odometry.Config(
-            rgbd_settings=vslam.Odometry.RGBDSettings(
-                depth_scale_factor=5000.0,
-                depth_camera_id=0,
-                enable_depth_stereo_tracking=True,
-            ))
-        self.assertEqual(cfg2.rgbd_settings.depth_scale_factor, 5000.0)
-        self.assertEqual(cfg2.rgbd_settings.depth_camera_id, 0)
-        self.assertTrue(cfg2.rgbd_settings.enable_depth_stereo_tracking)
-
-        # unnamed parameters are not supported (kw_only)
-        with self.assertRaises(TypeError):
-            vslam.Odometry.Config(
-                vslam.Odometry.MulticameraMode.Performance,  # type: ignore
-                vslam.Odometry.OdometryMode.Inertial)
-
-    def test_odometry_config_modifiers(self):
-        cfg = vslam.Odometry.Config()
-        cfg.multicam_mode = vslam.Odometry.MulticameraMode.Moderate
-        cfg.odometry_mode = vslam.Odometry.OdometryMode.Mono
-        cfg.use_gpu = False
-        cfg.async_sba = False
-        cfg.use_motion_model = False
-        cfg.use_denoising = True
-        cfg.rectified_stereo_camera = True
-        cfg.enable_observations_export = True
-        cfg.enable_landmarks_export = True
-        cfg.enable_final_landmarks_export = True
-        cfg.max_frame_delta_s = 2.0
-        cfg.debug_dump_directory = "/tmp/test"
-        cfg.debug_imu_mode = True
-        cfg.rgbd_settings = vslam.Odometry.RGBDSettings(
-            depth_scale_factor=5000.0, depth_camera_id=0, enable_depth_stereo_tracking=True)
-
-        self.assertEqual(cfg.multicam_mode, vslam.Odometry.MulticameraMode.Moderate)
-        self.assertEqual(cfg.odometry_mode, vslam.Odometry.OdometryMode.Mono)
-        self.assertFalse(cfg.use_gpu)
-        self.assertFalse(cfg.async_sba)
-        self.assertFalse(cfg.use_motion_model)
-        self.assertTrue(cfg.use_denoising)
-        self.assertTrue(cfg.rectified_stereo_camera)
-        self.assertTrue(cfg.enable_observations_export)
-        self.assertTrue(cfg.enable_landmarks_export)
-        self.assertTrue(cfg.enable_final_landmarks_export)
-        self.assertEqual(cfg.max_frame_delta_s, 2.0)
-        self.assertEqual(cfg.debug_dump_directory, "/tmp/test")
-        self.assertTrue(cfg.debug_imu_mode)
-        self.assertEqual(cfg.rgbd_settings.depth_scale_factor, 5000.0)
-        self.assertEqual(cfg.rgbd_settings.depth_camera_id, 0)
-        self.assertTrue(cfg.rgbd_settings.enable_depth_stereo_tracking)
-
-    def test_multisensor_settings_default(self):
-        s = vslam.Odometry.MultisensorSettings()
-        self.assertEqual(list(s.depth_camera_ids), [])
-        self.assertEqual(s.depth_scale_factor, 1.0)
+        self.assertEqual(params["odometry.multisensor_settings.depth_camera_ids"], [])
+        self.assertEqual(params["odometry.multisensor_settings.depth_scale_factor"], 1.0)
         # Multisensor defaults enable_depth_stereo_tracking=True (multisensor mode benefits
         # from cross-camera 2D tracks; matches the launcher's auto-on behavior).
-        self.assertTrue(s.enable_depth_stereo_tracking)
-
-    def test_multisensor_settings_constructor(self):
-        s = vslam.Odometry.MultisensorSettings(
-            depth_camera_ids=[0, 2],
-            depth_scale_factor=5000.0,
-            enable_depth_stereo_tracking=False,
-        )
-        self.assertEqual(list(s.depth_camera_ids), [0, 2])
-        self.assertEqual(s.depth_scale_factor, 5000.0)
-        self.assertFalse(s.enable_depth_stereo_tracking)
-
-        # kw_only
-        with self.assertRaises(TypeError):
-            vslam.Odometry.MultisensorSettings([0], 1.0, False)  # type: ignore
-
-    def test_multisensor_settings_assignment(self):
-        s = vslam.Odometry.MultisensorSettings()
-        s.depth_camera_ids = [1, 3]
-        s.depth_scale_factor = 1000.0
-        s.enable_depth_stereo_tracking = False
-        self.assertEqual(list(s.depth_camera_ids), [1, 3])
-        self.assertEqual(s.depth_scale_factor, 1000.0)
-        self.assertFalse(s.enable_depth_stereo_tracking)
-
-    def test_multisensor_mode_in_enum(self):
-        # The Multisensor odometry mode must be exposed and selectable.
-        self.assertTrue(hasattr(vslam.Odometry.OdometryMode, 'Multisensor'))
-        cfg = vslam.Odometry.Config(
-            odometry_mode=vslam.Odometry.OdometryMode.Multisensor,
-            multisensor_settings=vslam.Odometry.MultisensorSettings(
-                depth_camera_ids=[0, 1], depth_scale_factor=2.0,
-                enable_depth_stereo_tracking=True))
-        self.assertEqual(cfg.odometry_mode, vslam.Odometry.OdometryMode.Multisensor)
-        self.assertEqual(list(cfg.multisensor_settings.depth_camera_ids), [0, 1])
-        self.assertEqual(cfg.multisensor_settings.depth_scale_factor, 2.0)
-        self.assertTrue(cfg.multisensor_settings.enable_depth_stereo_tracking)
+        self.assertTrue(params["odometry.multisensor_settings.enable_depth_stereo_tracking"])
 
     def test_set_verbosity(self):
         # Smoke test — should not raise
@@ -514,121 +370,18 @@ class TestBindings(unittest.TestCase):
         # Smoke test — should not raise
         vslam.warm_up_gpu()
 
-    def test_slam_config_default(self):
-        cfg = vslam.Slam.Config()
-        self.assertEqual(cfg.map_path, "")
-        self.assertEqual(cfg.use_gpu, vslam.is_cuda_build())
-        self.assertFalse(cfg.sync_mode)
-        self.assertTrue(cfg.enable_reading_internals)
-        self.assertFalse(cfg.planar_constraints)
-        self.assertFalse(cfg.gt_align_mode)
-        self.assertEqual(cfg.map_cell_size, 0.0)
-        self.assertEqual(cfg.max_landmarks_distance, 100.0)
-        self.assertEqual(cfg.max_map_size, 300)
-        self.assertEqual(cfg.throttling_time_ms, 0)
-
-    def test_slam_config_constructor(self):
-        # Adjacent bools alternate to catch ordering bugs
-        cfg = vslam.Slam.Config(
-            map_path="/tmp/map",
-            use_gpu=False,
-            sync_mode=True,
-            enable_reading_internals=False,
-            planar_constraints=True,
-            gt_align_mode=False,
-            map_cell_size=1.5,
-            max_landmarks_distance=50.0,
-            max_map_size=500,
-            throttling_time_ms=100,
-        )
-        self.assertEqual(cfg.map_path, "/tmp/map")
-        self.assertFalse(cfg.use_gpu)
-        self.assertTrue(cfg.sync_mode)
-        self.assertFalse(cfg.enable_reading_internals)
-        self.assertTrue(cfg.planar_constraints)
-        self.assertFalse(cfg.gt_align_mode)
-        self.assertEqual(cfg.map_cell_size, 1.5)
-        self.assertEqual(cfg.max_landmarks_distance, 50.0)
-        self.assertEqual(cfg.max_map_size, 500)
-        self.assertEqual(cfg.throttling_time_ms, 100)
-
-        # unnamed parameters are not supported (kw_only)
-        with self.assertRaises(TypeError):
-            vslam.Slam.Config("/tmp/cache", False, True)  # type: ignore
-
-    def test_slam_config_modifiers(self):
-        cfg = vslam.Slam.Config()
-        cfg.map_path = "/tmp/test"
-        cfg.use_gpu = False
-        cfg.sync_mode = True
-        cfg.enable_reading_internals = False
-        cfg.planar_constraints = True
-        cfg.gt_align_mode = True
-        cfg.map_cell_size = 2.0
-        cfg.max_landmarks_distance = 25.0
-        cfg.max_map_size = 1000
-        cfg.throttling_time_ms = 500
-
-        self.assertEqual(cfg.map_path, "/tmp/test")
-        self.assertFalse(cfg.use_gpu)
-        self.assertTrue(cfg.sync_mode)
-        self.assertFalse(cfg.enable_reading_internals)
-        self.assertTrue(cfg.planar_constraints)
-        self.assertTrue(cfg.gt_align_mode)
-        self.assertEqual(cfg.map_cell_size, 2.0)
-        self.assertEqual(cfg.max_landmarks_distance, 25.0)
-        self.assertEqual(cfg.max_map_size, 1000)
-        self.assertEqual(cfg.throttling_time_ms, 500)
-
-    def test_configs_own_their_path_strings(self):
-        freed = []
-
-        class TrackedStr(str):
-            def __del__(self):
-                freed.append(str(self))
-
-        expected = ["/tmp/a", "/tmp/b", "/tmp/c", "/tmp/d", "/tmp/e", "/tmp/f", "/tmp/g", "/tmp/h", "/tmp/i", "/tmp/j"]
-        slam_cfg = vslam.Slam.Config(map_path=TrackedStr("/tmp/a"), vpr_settings=vslam.Slam.VprSettings(
-            model_path=TrackedStr("/tmp/b"), vocabulary_path=TrackedStr("/tmp/c")))
-        vpr_settings = vslam.Slam.VprSettings(model_path=TrackedStr("/tmp/d"))
-        odom_cfg = vslam.Odometry.Config(debug_dump_directory=TrackedStr("/tmp/e"))
-        slam_cfg_set, odom_cfg_set = vslam.Slam.Config(), vslam.Odometry.Config()
-        vpr_settings_set = vslam.Slam.VprSettings()
-        slam_cfg_set.map_path = TrackedStr("/tmp/f")
-        slam_cfg_set.vpr_settings.model_path = TrackedStr("/tmp/g")
-        slam_cfg_set.vpr_settings.vocabulary_path = TrackedStr("/tmp/h")
-        vpr_settings_set.model_path = TrackedStr("/tmp/i")
-        odom_cfg_set.debug_dump_directory = TrackedStr("/tmp/j")
-
-        self.assertEqual(sorted(freed), expected)
-        self.assertEqual([slam_cfg.map_path, slam_cfg.vpr_settings.model_path, slam_cfg.vpr_settings.vocabulary_path,
-                          vpr_settings.model_path, odom_cfg.debug_dump_directory,
-                          slam_cfg_set.map_path, slam_cfg_set.vpr_settings.model_path,
-                          slam_cfg_set.vpr_settings.vocabulary_path, vpr_settings_set.model_path,
-                          odom_cfg_set.debug_dump_directory],
-                         expected)
-
-    def test_load_path_strings_from_yaml(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "config.yaml")
-            with open(path, "w") as f:
-                f.write("odometry:\n  debug_dump_directory: /tmp/dump\nslam:\n  map_path: /tmp/map\n")
-            odom_cfg = vslam.utils.try_load_odometry_config_from_file(path)
-            slam_cfg = vslam.utils.try_load_slam_config_from_file(path)
-
-        self.assertEqual(odom_cfg.debug_dump_directory, "/tmp/dump")
-        self.assertEqual(slam_cfg.map_path, "/tmp/map")
-
-    def test_load_empty_path_strings_from_yaml(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "config.yaml")
-            with open(path, "w") as f:
-                f.write("odometry:\n  debug_dump_directory:\nslam:\n  map_path: ~\n")
-            odom_cfg = vslam.utils.try_load_odometry_config_from_file(path)
-            slam_cfg = vslam.utils.try_load_slam_config_from_file(path)
-
-        self.assertEqual(odom_cfg.debug_dump_directory, "")
-        self.assertEqual(slam_cfg.map_path, "")
+    def test_slam_default_params(self):
+        params = vslam.Slam(mono_rig(), [0]).get_params()
+        self.assertEqual(params["slam.map_path"], "")
+        self.assertEqual(params["slam.use_gpu"], vslam.is_cuda_build())
+        self.assertFalse(params["slam.reproduce_mode"])
+        self.assertTrue(params["slam.enable_reading_internals"])  # a Python default, like the exports
+        self.assertFalse(params["slam.planar_constraints"])
+        self.assertFalse(params["slam.gt_align_mode"])
+        self.assertEqual(params["slam.spatial_index_options.cell_size"], 0.0)
+        self.assertEqual(params["slam.max_landmarks_distance"], 100.0)
+        self.assertEqual(params["slam.max_pose_graph_nodes"], 300)
+        self.assertEqual(params["slam.throttling_time_ms"], 0)
 
     def test_slam_localization_settings(self):
         s = vslam.Slam.LocalizationSettings(

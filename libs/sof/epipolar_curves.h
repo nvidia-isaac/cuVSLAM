@@ -42,7 +42,7 @@ class EpipolarCurves {
 public:
   // `min_depth` / `max_depth` — the depth range (meters) sampled along the epipolar curve.
   // Any negative value (e.g. -1) auto-detects from the pair's baseline; see
-  // `Odometry::Config::min_depth` in the public API for the auto-detection anchors.
+  // `odometry.sof.min_depth` in the public API for the auto-detection anchors.
   EpipolarCurves(const camera::ICameraModel& cam_l, const camera::ICameraModel& cam_r,
                  const Isometry3T& right_from_left, int top_level, size_t top_width, size_t top_height, float min_depth,
                  float max_depth);

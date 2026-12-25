@@ -39,10 +39,6 @@
 /// @endcond
 
 namespace cuvslam {
-namespace internal {
-struct Internals;
-struct InternalParameter;
-}  // namespace internal
 
 /**
  * @brief Get the version of the library.
@@ -76,6 +72,61 @@ bool IsCudaBuild();
  */
 CUVSLAM_API
 void WarmUpGPU();
+
+/**
+ * @brief One parameter value.
+ *
+ * Every parameter has a full key whose first segment names the component that owns it, such as
+ * `odometry.odometry_mode`, `odometry.sof.num_desired_tracks` or `slam.max_pose_graph_nodes`. Parameters are the only
+ * way to configure Odometry, Slam and Tracker. GetParamSchema() lists every key with its type, default and range.
+ */
+struct ParamValue {
+  std::string key;    ///< Full key, such as `odometry.sof.num_desired_tracks`
+  std::string value;  ///< The value as JSON text, such as `600`, `true`, `0.5`, `"lk"` or `[0, 1]`
+};
+
+/**
+ * @brief Where parameter values come from, for ResolveParams().
+ *
+ * The sources apply in this order, and a later one wins for the same key.
+ */
+/// The EDEX and .cfg files describe a dataset, so they cannot set where cuVSLAM writes:
+/// `odometry.debug_dump_directory` and `slam.map_path` come only from profiles, `sets` or the caller.
+struct ParamSources {
+  std::string edex;                   ///< EDEX file; the optional `"params"` object of its header is read
+  std::string cfg;                    ///< dataset .cfg file; its optional top-level `"params"` object is read
+  std::vector<std::string> profiles;  ///< profile files: flat or nested JSON objects of keys and values
+  std::vector<std::string> sets;      ///< `key=value` strings, as `--set` takes them; strings and enum names unquoted
+};
+
+/**
+ * @brief Merges parameter values from files and `key=value` strings.
+ *
+ * Every key is checked against all components, so a misspelled key fails here. Values are checked by the object that
+ * receives them.
+ * @param[in] sources where the values come from
+ * @return the values, in the order they apply, for the `params` argument of the Odometry, Slam and Tracker
+ * constructors
+ * @throws std::invalid_argument if a file can't be read, a key is unknown or a value doesn't parse
+ */
+CUVSLAM_API
+std::vector<ParamValue> ResolveParams(const ParamSources& sources);
+
+/**
+ * @brief Describes every parameter, as JSON text.
+ *
+ * An object keyed by the full key. Each entry has `type` (`bool`, `int`, `uint`, `float`, `enum`, `string` or
+ * `int_list`), `default`, `tier` (`public`, `fine_tunable` or `developer`), `dynamic` (true if SetParams() can change
+ * it while the object runs) and `doc`, and when they apply `min`, `max`, `recommended`, `values`, `unit` and `effect`.
+ */
+CUVSLAM_API
+std::string GetParamSchema();
+
+/**
+ * @brief Describes the parameters whose keys start with `subtree`, as text for a `--help-params` option.
+ */
+CUVSLAM_API
+std::string GetParamHelp(std::string_view subtree = {});
 
 /**
  * Static-size array of 32-bit floats
@@ -229,9 +280,8 @@ struct ImuCalibration {
  *
  * @note 1 to 32 cameras are supported now.
  * @note 0 or 1 IMU sensor is supported now.
- * @note An IMU sensor can be fused in Odometry::OdometryMode::Inertial (stereo + IMU) and in
- * Odometry::OdometryMode::Multisensor (one or more cameras, at least one RGB-D camera or overlapping pair, and an
- * optional single IMU).
+ * @note An IMU sensor can be fused with `odometry.odometry_mode` `inertial` (stereo + IMU) and `multisensor` (one or
+ * more cameras, at least one RGB-D camera or overlapping pair, and an optional single IMU).
  */
 struct Rig {
   std::vector<Camera> cameras;       ///< Cameras; 1 to 32 cameras are supported now
@@ -264,7 +314,7 @@ struct ImageData {
   Encoding encoding;   ///< grayscale and RGB are supported now
   DataType data_type;  ///< image data type
   bool is_gpu_mem;     ///< is pixels pointer points to GPU or CPU memory buffer. GPU buffers require
-                       ///< Odometry::Config::use_gpu (or Slam::Config::use_gpu) to be enabled
+                       ///< `odometry.use_gpu` (or `slam.use_gpu`) to be enabled
 };
 
 /**
@@ -367,189 +417,9 @@ public:
   };
 
   /**
-   * @brief Multicamera mode
-   *
-   * Multicamera mode defines which cameras will be used for mono SOF (primary cameras)
-   */
-  enum class MulticameraMode : uint8_t {
-    /// primary cameras auto selection, each secondary camera must be connected to only one primary camera
-    Performance,
-    /// all cameras are primary cameras
-    Precision,
-    /// primary cameras auto selection, secondary cameras may be connected to more than one primary camera
-    Moderate,
-  };
-
-  /**
-   * @brief Odometry mode
-   *
-   * Odometry mode defines what data is expected and how it will be used by odometry tracker
-   */
-  enum class OdometryMode : uint8_t {
-    Multicamera,  ///< Uses multiple synchronized stereo cameras, all cameras need to have frustum overlap with at least
-                  ///< one another camera.
-    Inertial,     ///< Uses stereo camera and IMU measurements. A single stereo-camera with a single IMU sensor is
-                  ///< supported.
-    RGBD,  ///< Uses RGB-D camera for tracking. A single RGB-D camera is supported. RGB & Depth images must be aligned.
-    Mono,  ///< Uses a single camera, tracking is accurate up to scale. Camera 0 is tracked as the rig, so its
-           ///< rig_from_camera must be identity.
-
-    /// Unified multi-sensor mode (cuNLS-based). Tracks any number of cameras, grayscale or RGB,
-    /// each with or without an aligned depth image, plus an optional single IMU. Metric scale
-    /// must come from at least one depth camera or from at least one camera pair whose fields
-    /// of view overlap according to the rig calibration. IMU fusion is enabled automatically
-    /// when the rig contains an IMU; sba_mode is forced to the inertial bundler in that case.
-    /// Per-camera depth presence is configured through MultisensorSettings::depth_camera_ids.
-    ///
-    /// @note Requirements (construction throws `std::invalid_argument` otherwise):
-    ///  - Build must have cuNLS enabled (`-DUSE_CUNLS=ON`).
-    ///  - The rig must provide at least one depth camera through
-    ///    MultisensorSettings::depth_camera_ids, or at least one camera pair with
-    ///    overlapping fields of view, computed from the camera intrinsics and extrinsics.
-    ///    A single depth camera is valid, with or without an IMU. A single camera without
-    ///    depth, or cameras without depth that do not overlap, are rejected.
-    ///  - Cameras listed in MultisensorSettings::depth_camera_ids must use the pinhole model;
-    ///    other models emit a warning and their depth is misaligned. Cameras without depth
-    ///    support every Distortion::Model.
-    ///  - Depth images passed to `Track()` must use `Encoding::MONO` with
-    ///    `DataType::UINT16` or `DataType::FLOAT32`; see `Track()` for the per-frame
-    ///    matching rules against `MultisensorSettings::depth_camera_ids`.
-    Multisensor,
-  };
-
-  /**
-   * @brief Multisensor odometry settings
-   *
-   * Used only when Config::odometry_mode == OdometryMode::Multisensor.
-   *
-   * Multisensor mode tracks cameras (grayscale or RGB) with or without depth, plus an
-   * optional single IMU configured through Rig::imus. The rig needs at least one depth camera
-   * or one camera pair with overlapping fields of view; see OdometryMode::Multisensor.
-   *
-   * The rig's IMU presence drives IMU fusion automatically — there is no separate
-   * `with_imu` flag. The only fields here describe depth handling.
-   */
-  struct MultisensorSettings {
-    /// @brief Camera ids (matching Rig::cameras indices) that supply depth images at Track() time.
-    ///
-    /// Empty means no depth; the rig then needs a camera pair with overlapping fields of view.
-    /// Cameras not listed here are tracked from their images only. Mixed rigs (some cameras with
-    /// depth, some without) are supported by listing only the cameras that provide depth.
-    std::vector<int32_t> depth_camera_ids;
-
-    /// @brief Scale factor for depth measurements (denominator: raw depth divided by this is meters).
-    /// Applied uniformly across all depth cameras. Default: 1.f.
-    float depth_scale_factor = 1.f;
-
-    /// @brief Allow stereo 2D tracking between depth-aligned cameras and other cameras.
-    ///
-    /// Default: true. Multisensor mode benefits from cross-camera 2D tracks (depth-aligned
-    /// cameras are typically informative anchors), so we enable this by default. Set to false
-    /// to opt out.
-    bool enable_depth_stereo_tracking = true;
-  };
-
-  /**
-   * @brief RGBD odometry settings
-   */
-  struct RGBDSettings {
-    /// @brief Scale of provided depth measurements. Default: 1.f
-    ///
-    /// The scale factor is the denominator used to convert raw depth values from the input depth image to actual
-    /// distance measurements in meters. For example, in [TUM
-    /// RGB-D](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats#intrinsic_camera_calibration_of_the_kinect)
-    /// a factor of 5000 is used for 16-bit PNG images, meaning each pixel value should be divided by 5000 to get the
-    /// depth in meters, while a factor of 1 is used for 32-bit float images, where the depth values are already in
-    /// meters.
-    float depth_scale_factor = 1.f;
-
-    /// @brief Depth camera id.
-    ///
-    /// Depth image is supposed to be pixel-to-pixel aligned with some RGB camera image.
-    /// This field specifies camera id, that depth is aligned with. Default: -1
-    int32_t depth_camera_id = -1;
-
-    /// Allows stereo 2D tracking between depth-aligned camera and any other camera. Default: false
-    bool enable_depth_stereo_tracking = false;
-  };
-
-  /**
-   * @brief Configuration parameters of the VIO tracker
-   */
-  struct Config {
-    /// Multicamera mode. Default: MulticameraMode::Precision
-    MulticameraMode multicam_mode = MulticameraMode::Precision;
-    /// Odometry mode. Default: OdometryMode::Multicamera
-    OdometryMode odometry_mode = OdometryMode::Multicamera;
-    /// Enable tracking using GPU; needs a CUDA build. Default: IsCudaBuild().
-    bool use_gpu = IsCudaBuild();
-    /// Enable SBA asynchronous mode. Default: true.
-    bool async_sba = true;
-    /**
-     * @brief Enable internal pose prediction mechanism. Default: true
-     *
-     * If frame rate is high enough it improves tracking performance and stability.
-     * As a general rule it is better to use a pose prediction mechanism
-     * tailored to a specific application. If you have an IMU, consider using
-     * it to provide pose predictions to cuVSLAM.
-     */
-    bool use_motion_model = true;
-    /// Enable image denoising. Disable if the input images have already passed through a denoising filter.
-    /// Default: false
-    bool use_denoising = false;
-    /// Enable fast and robust tracking between rectified cameras with principal points on the horizontal line.
-    /// Default: false
-    bool rectified_stereo_camera = false;
-    /// Enable GetLastObservations(). Warning: export flags slow down execution and result in additional memory usage.
-    /// Default: false
-    bool enable_observations_export = false;
-    /// Enable GetLastLandmarks(). Warning: export flags slow down execution and result in additional memory usage.
-    /// Default: false
-    bool enable_landmarks_export = false;
-    /// Enable GetFinalLandmarks(). Warning: export flags slow down execution and result in additional memory usage.
-    /// This flag also sets enable_landmarks_export and enable_observations_export.
-    /// Default: false
-    bool enable_final_landmarks_export = false;
-    /// Maximum frame delta in seconds. Odometry will warn if time delta between frames is higher than the threshold.
-    /// Default: 1.f
-    float max_frame_delta_s = 1.f;
-    /// Directory where input data will be dumped in edex format.
-    std::string debug_dump_directory;
-    /// Enable IMU debug mode. Default: false
-    bool debug_imu_mode = false;
-    /// RGBD odometry settings.
-    RGBDSettings rgbd_settings;
-    /// Multisensor odometry settings. Used only when odometry_mode == OdometryMode::Multisensor.
-    MultisensorSettings multisensor_settings;
-    /// Minimum scene depth (meters) sampled along the epipolar curve when generating LK initial
-    /// guesses for left-to-right (L2R) tracking. Used in every odometry mode that tracks between
-    /// overlapping camera pairs — Multicamera, Inertial, RGBD and Multisensor. Ignored in
-    /// OdometryMode::Mono, which has no L2R stage, and in any rig without an overlapping pair.
-    /// Any negative value (e.g. -1) auto-detects from the pair baseline: small stereo (~7 cm)
-    /// → 0.1 m, KITTI-scale (~0.5 m) → 7 m. Default: -1.f (auto).
-    float min_depth = -1.f;
-    /// Maximum scene depth (meters) sampled along the epipolar curve when generating LK initial
-    /// guesses for left-to-right (L2R) tracking. Used in the same modes as min_depth.
-    /// Any negative value (e.g. -1) auto-detects from the pair baseline: small stereo (~7 cm)
-    /// → 20 m, KITTI-scale (~0.5 m) → 1000 m. Default: -1.f (auto).
-    /// This only places the farthest initial guess; nothing is clamped. Points beyond max_depth
-    /// still track and triangulate normally — the leftover disparity there (fx*B/max_depth, about
-    /// 0.4 px for KITTI at 1000 m) is well inside LK's basin. Infinity is therefore unnecessary,
-    /// and non-finite values are rejected.
-    float max_depth = -1.f;
-  };
-
-  // TODO(vikuznetsov): remove when https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88165 is fixed
-  /// @brief Get default configuration.
-  ///
-  /// @see Config for default values.
-  /// @return default configuration
-  static Config GetDefaultConfig() { return Config{}; }
-
-  /**
    * @brief State of the odometry tracker
    *
-   * Only available if data export is enabled in Config.
+   * Only available with `odometry.enable_observations_export` or `odometry.enable_landmarks_export`.
    */
   struct State {
     struct Context;
@@ -569,12 +439,25 @@ public:
   /**
    * @brief Construct a tracker
    *
-   * @param[in] rig  rig setup
-   * @param[in] cfg  tracker configuration
+   * `odometry.odometry_mode` selects what data odometry expects:
+   *  - `multicamera` (default): synchronized cameras, each overlapping at least one other camera.
+   *  - `inertial`: a stereo camera and the rig's single IMU.
+   *  - `rgbd`: an RGB-D camera; `odometry.rgbd_settings.depth_camera_id` names the camera the depth image is
+   *    aligned with.
+   *  - `mono`: a single camera, accurate up to scale; camera 0 is tracked as the rig, so its rig_from_camera must be
+   *    identity.
+   *  - `multisensor`: needs a cuNLS build (`-DUSE_CUNLS=ON`). Any number of cameras, each with or without depth
+   *    (`odometry.multisensor_settings.depth_camera_ids`, pinhole cameras only), plus the rig's IMU if it has one.
+   *    The rig needs a depth camera or a camera pair whose fields of view overlap.
+   *
+   * @param[in] rig     rig setup
+   * @param[in] params  (Optional) parameter values; the others keep their defaults, see GetParamSchema(). Keys of
+   * other components, such as `slam.*`, are checked and skipped, so one list can configure every object. The values
+   * are copied.
    * @throws std::runtime_error if tracker fails to initialize
-   * @throws std::invalid_argument if rig or config is invalid
+   * @throws std::invalid_argument if the rig, a parameter key or a parameter value is invalid
    */
-  explicit Odometry(const Rig& rig, const Config& cfg = GetDefaultConfig());
+  explicit Odometry(const Rig& rig, const std::vector<ParamValue>& params = {});
 
   /**
    * @brief Move constructor
@@ -607,25 +490,22 @@ public:
    * through cameras or camera groups across calls is not. Corresponding cameras are identified by Image::camera_index.
    * @param[in]  masks  (Optional) an array of corresponding masks no more than rig->num_cameras.
    * Must use ImageData::DataType::UINT8 and ImageData::Encoding::MONO. Non-zero pixels are excluded: no features are
-   * selected or kept there, and in OdometryMode::RGBD and OdometryMode::Multisensor the depth at those pixels is
+   * selected or kept there, and in the `rgbd` and `multisensor` modes the depth at those pixels is
    * ignored. A mask may have a different resolution than its image; it is resized with nearest-neighbor
    * interpolation. Partial ImageSet is supported, for example if masks are provided for only some cameras.
    * Corresponding cameras are identified by Image::camera_index.
-   * @param[in]  depths  (Optional) an array of depth images. In OdometryMode::RGBD exactly one depth
-   * image must be provided. In OdometryMode::Multisensor pass one depth image per depth-providing
+   * @param[in]  depths  (Optional) an array of depth images. In the `rgbd` mode exactly one depth
+   * image must be provided. In the `multisensor` mode pass one depth image per depth-providing
    * camera; each entry is matched to its rig camera by Image::camera_index and every camera_index
-   * must appear in MultisensorSettings::depth_camera_ids. Other modes must pass an empty array.
+   * must appear in `odometry.multisensor_settings.depth_camera_ids`. Other modes must pass an empty array.
    * Must use ImageData::Encoding::MONO and ImageData::DataType::UINT16 or ImageData::DataType::FLOAT32.
-   * @param[in]  internals (Optional) pointer to internal per-frame development parameters; pass nullptr (default) to
-   * use built-in defaults. Not intended for production use.
    *
    * @return On success `PoseEstimate` contains estimated rig pose, on failure `PoseEstimate::world_from_rig` will be
    * `nullopt`.
    * @throws std::invalid_argument if image parameters are invalid
    * @throws std::runtime_error in case of unexpected errors
    */
-  PoseEstimate Track(const ImageSet& images, const ImageSet& masks = {}, const ImageSet& depths = {},
-                     const cuvslam::internal::Internals* internals = nullptr);
+  PoseEstimate Track(const ImageSet& images, const ImageSet& masks = {}, const ImageSet& depths = {});
 
   /**
    * @brief Register IMU measurement
@@ -696,7 +576,7 @@ public:
   /**
    * @brief Get tracker state
    *
-   * Only available if data export is enabled in Config.
+   * Only available with `odometry.enable_observations_export` or `odometry.enable_landmarks_export`.
    *
    * @param[out] state Odometry state to be filled
    * @throws std::invalid_argument if stats export is disabled
@@ -722,31 +602,21 @@ public:
   const std::vector<uint8_t>& GetPrimaryCameras() const;
 
   /**
-   * @brief Apply internal parameters by string key/value pairs.
+   * @brief Change parameters while odometry runs.
    *
-   * Allows setting internal runtime settings by name. Unknown keys log a warning and are ignored.
-   * Invalid values or keys not applicable to the current odometry mode throw std::invalid_argument.
+   * Only dynamic parameters can change, see GetParamSchema(). Values apply key by key, in order, and the next unit
+   * of work reads them: the next Track() or bundle adjustment. May be called from any thread.
    *
-   * For internal use only.
-   *
-   * Supported keys (grouped by prefix):
-   *
-   * SBA (all modes):
-   *   `sba.num_sba_frames`, `sba.num_inertial_sba_frames`, `sba.num_fixed_sba_frames`,
-   *   `sba.num_sba_iterations`, `sba.robustifier_scale`, `sba.use_sba_winsorizer`
-   *
-   * Note: `sba.async` and `sba.mode` are construction-time settings that determine whether the
-   * SBA background thread is spawned and which bundler is used. They cannot be changed after the
-   * tracker is created. Set `Odometry::Config::async_sba` and `Odometry::Config::odometry_mode` before
-   * constructing the Odometry object instead.
-   *
-   * StateMachine / IMU gravity estimation (Inertial mode only):
-   *   `sm.gravity_update_period_ns`, `sm.max_integration_time_ns`, `sm.min_num_kf_for_gravity`,
-   *   `sm.min_time_period_ns`, `sm.max_time_period_ns`
-   *
-   * @param[in] parameters Key/value pairs to apply.
+   * @param[in] params `odometry.*` keys and their values
+   * @throws std::invalid_argument at the first key that is unknown, belongs to another component, is set at start
+   * or has an invalid value. The keys before it stay applied, and the message names them.
    */
-  void ApplyPersistentInternalParameters(const std::vector<cuvslam::internal::InternalParameter>& parameters);
+  void SetParams(const std::vector<ParamValue>& params);
+
+  /**
+   * @brief Get the values of all `odometry.*` parameters, sorted by key.
+   */
+  std::vector<ParamValue> GetParams() const;
 
 private:
   class Impl;
@@ -781,7 +651,7 @@ struct Result {
  * Consumes Odometry::State to maintain a pose graph, detect loop closures, save and load maps, and
  * relocalize in an existing map.
  *
- * Thread safety: all methods must be called from a single thread, except SaveMap() and, unless `Config::sync_mode` is
+ * Thread safety: all methods must be called from a single thread, except SaveMap() and, unless `slam.reproduce_mode` is
  * set, LocalizeInMap() and RecognizePlaceByFrame(). These may be called concurrently with any
  * other method from another thread.
  */
@@ -789,87 +659,6 @@ class CUVSLAM_API Slam {
 public:
   /// @brief Image set
   using ImageSet = std::vector<Image>;
-
-  /**
-   * @brief Where loop closure looks for revisited places
-   */
-  enum class LoopClosureMode : uint8_t {
-    LSI = 0,  ///< landmark spatial index search around the current pose estimate
-    VPR = 1,  ///< at places proposed by visual place recognition; needs `use_vpr`
-  };
-
-  /**
-   * @brief Visual place recognition settings, for `Config::use_vpr` and `VprVocabularyBuilder`
-   */
-  struct VprSettings {
-    /// AnyLoc TensorRT engine, built by the `anyloc_engine` target or `share/cuvslam/anyloc/build_anyloc_engine.sh`.
-    /// The engine runs only on the GPU and TensorRT version that built it; otherwise the constructor throws.
-    std::string model_path;
-    /// Minimum similarity in [0, 1] for place recognition to report a match.
-    float score_threshold = 0.68f;
-    /// Vocabulary file `VprVocabularyBuilder` wrote, shared by the sessions of one domain; empty fits one per session.
-    /// Needs the two below at their defaults. A loaded map of another vocabulary keeps its VPR map unused.
-    std::string vocabulary_path;
-    /// Keyframes a session maps before fitting its own vocabulary; nothing is recognized before. At least 1.
-    uint32_t vocabulary_min_keyframes = 10;
-    /// Most keyframes a session fits its own vocabulary to, fitting early once it maps more. At least the minimum.
-    uint32_t vocabulary_max_keyframes = 100;
-  };
-
-  /**
-   * @brief SLAM configuration parameters
-   */
-  struct Config {
-    /// If empty, map is kept in memory only. Else, map is synced to disk (LMDB) at this path, allowing large-scale
-    /// maps; if the path already exists it will be overwritten. FlushMap() saves the map there, and SaveMap() fails.
-    /// To load an existing map, use LocalizeInMap(); once it succeeds, the session writes the loaded folder if
-    /// `attach` is set, and no map file otherwise.
-    std::string map_path;
-    /// Enable GPU use for SLAM; needs a CUDA build. Default: IsCudaBuild().
-    bool use_gpu = IsCudaBuild();
-    /// Synchronous mode (does not run a separate work thread if true)
-    bool sync_mode = false;
-    /// Enable reading internal data from SLAM (Pose Graph, Loop Closures, Landmarks, etc.).
-    /// Additionally separate data layers are enabled by `EnableReadingData`.
-    bool enable_reading_internals = false;
-    /// Planar constraints. SLAM poses will be modified so that the camera moves on a horizontal plane.
-    bool planar_constraints = false;
-    /// Special SLAM mode for visual map building in case ground truth is present.
-    /// Not realtime, no loop closure, no map global optimization, SBA must be in main thread.
-    bool gt_align_mode = false;
-    /// Size of map cell. Default is 0 (the size will be calculated from the camera baseline).
-    float map_cell_size = 0.0f;
-    /// Maximum distance from camera to landmark for inclusion in map. Default is 100 meters.
-    float max_landmarks_distance = 100.f;
-    /// Maximum number of poses in SLAM pose graph. 300 is suitable for real-time mapping.
-    /// The special value 0 means unlimited pose-graph.
-    uint32_t max_map_size = 300;
-    /// Minimum time interval between loop closure events in milliseconds.
-    /// 1000 is suitable for real-time mapping.
-    uint32_t throttling_time_ms = 0;
-    /// How long the past is preserved. Maximum time to keep odometries delta history to be able to process
-    /// LocalizeInMap within timestamps from past.
-    uint32_t retention_time_ms = 5000;
-    /// Length of the SLAM input queue at which cuVSLAM warns that SLAM is falling behind odometry. Diagnostic only:
-    /// exceeding it does not change tracking behavior, it only prints a warning. SLAM runs in a background thread and
-    /// is fed a queue of commands (keyframes, map localization, map saving); if it cannot keep up, the queue grows and
-    /// the poses and loop closures SLAM reports refer to an increasingly old point of the trajectory. The warning
-    /// requires verbosity Warning or higher (see SetVerbosity). Default: 10 queued commands.
-    uint32_t delay_warning_queue_size = 10;
-    /// Enable visual place recognition (AnyLoc); needs a USE_TENSORRT build, `use_gpu` and `vpr_settings.model_path`.
-    /// Its map is part of the SLAM map: Track() adds one frame per pose graph node, bounded by `max_map_size`.
-    bool use_vpr = false;
-    /// Place recognition settings; non-default vocabulary ones need `use_vpr`.
-    VprSettings vpr_settings;
-    /// Where loop closure looks for revisited places, see `LoopClosureMode`.
-    /// `VPR` needs `use_vpr` and `gt_align_mode` off, else throws std::invalid_argument.
-    LoopClosureMode loop_closure_mode = LoopClosureMode::LSI;
-  };
-
-  // TODO(vikuznetsov): remove when https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88165 is fixed
-  /// Get default configuration
-  /// @return default configuration
-  static Config GetDefaultConfig() { return Config{}; }
 
   /**
    * @brief Localization settings for use in LocalizeInMap
@@ -969,11 +758,12 @@ public:
    * Construct a SLAM instance with rig and primary cameras
    * @param[in] rig Camera rig configuration
    * @param[in] primary_cameras Vector of primary camera indices: distinct, non-empty, each a camera of the rig
-   * @param[in] config SLAM configuration
-   * @throws std::invalid_argument if the rig, primary_cameras or config are invalid
+   * @param[in] params (Optional) parameter values; the others keep their defaults, see GetParamSchema(). Keys of
+   * other components, such as `odometry.*`, are checked and skipped. The values are copied.
+   * @throws std::invalid_argument if the rig, primary_cameras or a parameter are invalid
    * @throws std::runtime_error if SLAM initialization fails
    */
-  Slam(const Rig& rig, const std::vector<uint8_t>& primary_cameras, const Config& config = GetDefaultConfig());
+  Slam(const Rig& rig, const std::vector<uint8_t>& primary_cameras, const std::vector<ParamValue>& params = {});
 
   /**
    * Move constructor
@@ -982,7 +772,7 @@ public:
   Slam(Slam&& other) noexcept;
 
   /**
-   * Destructor. Stops the SLAM thread and, with a map file (`Config::map_path`, or LocalizeInMap() with `attach`),
+   * Destructor. Stops the SLAM thread and, with a map file (`slam.map_path`, or LocalizeInMap() with `attach`),
    * writes the map there.
    *
    * Must not run on this Slam's own SLAM thread, which cannot join itself; there it calls std::terminate. That
@@ -1000,6 +790,19 @@ public:
    * @throws std::invalid_argument if `gt_pose` is passed incorrectly
    */
   void Track(const Odometry::State& state, const Pose* gt_pose = nullptr);
+
+  /**
+   * Change parameters while SLAM runs. Only dynamic parameters can change, see GetParamSchema(); SLAM has none yet.
+   * @param[in] params `slam.*` keys and their values
+   * @throws std::invalid_argument at the first key that is unknown, belongs to another component, is set at start
+   * or has an invalid value. The keys before it stay applied, and the message names them.
+   */
+  void SetParams(const std::vector<ParamValue>& params);
+
+  /**
+   * Get the values of all `slam.*` parameters, sorted by key.
+   */
+  std::vector<ParamValue> GetParams() const;
 
   /**
    * Get the current SLAM rig pose in the world frame.
@@ -1022,16 +825,16 @@ public:
    * Save SLAM database (map) to folder asynchronously.
    * This folder will be created, if it does not exist.
    * Contents of the folder will be overwritten.
-   * Fails while the session writes its map in place (`Config::map_path`, or `LocalizeInMap` with `attach`): FlushMap()
+   * Fails while the session writes its map in place (`slam.map_path`, or `LocalizeInMap` with `attach`): FlushMap()
    * saves it there. Also fails for the folder of a map that `LocalizeInMap` loaded and the folders that contain it.
-   * The saved map includes the place recognition map when `Config::use_vpr` is set.
+   * The saved map includes the place recognition map when `slam.vpr_options.enabled` is set.
    * @param[in] folder_name Folder name, where SLAM database (map) will be saved
    * @param[in] callback Callback function to be called when save is complete, may be called in a separate thread
    */
   void SaveMap(std::string_view folder_name, std::function<void(bool success)> callback) const;
 
   /**
-   * Write all unsaved data of the map to its map file asynchronously: `Config::map_path`, or the folder that
+   * Write all unsaved data of the map to its map file asynchronously: `slam.map_path`, or the folder that
    * `LocalizeInMap` attached. The file then holds the whole map, and mapping goes on as before. Fails without one.
    * @param[in] callback Callback function to be called when flush is complete, may be called in a separate thread
    */
@@ -1044,12 +847,12 @@ public:
 
   /**
    * Localize in the existing database (map).
-   * If `Config.sync_mode` is false, the request is queued for the background slam thread; the callback runs when
-   * localization finishes (possibly on another thread than the caller). If `Config.sync_mode` is true, localization
+   * If `slam.reproduce_mode` is false, the request is queued for the background slam thread; the callback runs when
+   * localization finishes (possibly on another thread than the caller). If `slam.reproduce_mode` is true, localization
    * runs immediately before this call returns.
    * Finds the rig pose in the saved map. If successful, replace current map with saved one.
-   * Without `guess_pose`, it needs `Config::use_vpr` and a map saved with it.
-   * Fails if the map has more nodes than `Config::max_map_size` (0: no limit), and for the folder of the map file
+   * Without `guess_pose`, it needs `slam.vpr_options.enabled` and a map saved with it.
+   * Fails if the map has more nodes than `slam.max_pose_graph_nodes` (0: no limit), and for the folder of the map file
    * this session writes; FlushMap() saves that one.
    * @param[in] folder_name Folder containing the saved SLAM map (database)
    * @param[in] timestamp_ns Time in nanoseconds for the localized pose. If all images timestamps are equal, it makes
@@ -1060,7 +863,7 @@ public:
    * @param[in] start_cb Called when localization starts, may be called in a separate thread
    * @param[in] finish_cb Called when localization completes, may be called in a separate thread
    * @param[in] attach On success, the session writes its map into `folder_name` from then on, as with
-   *                   `Config::map_path`: FlushMap() saves it there, SaveMap() fails, and destroying Slam writes it
+   *                   `slam.map_path`: FlushMap() saves it there, SaveMap() fails, and destroying Slam writes it
    *                   there. The folder holds a whole map only after that. Nothing else may open the folder while
    *                   it is attached.
    */
@@ -1150,9 +953,8 @@ public:
    * results that are still being refined after the call returns. An offline mode runs everything in
    * the calling thread, so each Track() result is final and a run is reproducible.
    *
-   * The mode does not change the configurations passed to the constructor; it has to agree with
-   * them. `Odometry::Config::async_sba` must be true in a realtime mode and false in an offline one,
-   * and `Slam::Config::sync_mode` the other way round. A mismatch is rejected at construction.
+   * The mode sets `odometry.sba.async` (true in a realtime mode, false in an offline one) and
+   * `slam.reproduce_mode` (the other way round). Parameters that contradict the mode are rejected.
    */
   enum class Mode {
     /// Odometry only, bundle adjustment on a background thread.
@@ -1180,28 +982,19 @@ public:
    * @brief Construct a tracker
    *
    * `mode` selects whether SLAM runs and whether the bundle adjuster and SLAM run on their own
-   * threads, and it must agree with the configurations: a realtime mode needs
-   * `Odometry::Config::async_sba == true` and `Slam::Config::sync_mode == false`, an offline mode
-   * needs the opposite. Tracker never rewrites those fields, so what you configure is what runs.
-   * Note that both default to the realtime values, so the offline modes need configs that say so.
+   * threads: it sets `odometry.sba.async` and `slam.reproduce_mode`, so `params` need not, and must not
+   * contradict it. In the SLAM modes Tracker also enables `odometry.enable_observations_export` and
+   * `odometry.enable_landmarks_export`, which SLAM needs. `slam.gt_align_mode` is not supported by
+   * Tracker; use standalone Odometry and Slam instances for ground-truth-aligned map building.
    *
-   * The one thing Tracker does set is export: in the SLAM modes it enables observation and landmark
-   * export on its own copy of `odometry_config`, because SLAM needs both. The configs passed by the
-   * caller are not modified.
-   *
-   * @param[in] rig               rig setup
-   * @param[in] mode              what to run, and whether to run it in the background
-   * @param[in] odometry_config   odometry configuration
-   * @param[in] slam_config       SLAM configuration, used only in the SLAM modes; nullptr (the
-   * default) means `Slam::GetDefaultConfig()`, which suits `Mode::OdometryWithSlamRealtime`. Must be
-   * nullptr in the odometry-only modes. `Slam::Config::gt_align_mode` is not supported by Tracker;
-   * use standalone Odometry and Slam instances for ground-truth-aligned map building.
+   * @param[in] rig     rig setup
+   * @param[in] mode    what to run, and whether to run it in the background
+   * @param[in] params  (Optional) parameter values for odometry and SLAM; `slam.*` keys are checked and
+   * skipped in the odometry-only modes. The values are copied.
    * @throws std::runtime_error if odometry or SLAM fails to initialize
-   * @throws std::invalid_argument if the rig or a configuration is invalid, if a configuration
-   * disagrees with `mode`, or if `slam_config` is given in an odometry-only mode
+   * @throws std::invalid_argument if the rig or a parameter is invalid, or a parameter contradicts `mode`
    */
-  explicit Tracker(const Rig& rig, Mode mode, const Odometry::Config& odometry_config = Odometry::GetDefaultConfig(),
-                   const Slam::Config* slam_config = nullptr);
+  explicit Tracker(const Rig& rig, Mode mode, const std::vector<ParamValue>& params = {});
 
   /**
    * @brief Move constructor
@@ -1248,6 +1041,22 @@ public:
   void RegisterImuMeasurement(uint32_t sensor_index, const ImuMeasurement& imu);
 
   /**
+   * @brief Change parameters while the tracker runs
+   *
+   * Sends `odometry.*` keys to the odometry and `slam.*` keys to SLAM, see Odometry::SetParams() and
+   * Slam::SetParams(). A `slam.*` key is an error in the odometry-only modes.
+   *
+   * @param[in] params keys and their values
+   * @throws std::invalid_argument at the first key that fails; the keys before it stay applied
+   */
+  void SetParams(const std::vector<ParamValue>& params);
+
+  /**
+   * @brief Get the values of all odometry parameters, then those of SLAM when it is enabled
+   */
+  std::vector<ParamValue> GetParams() const;
+
+  /**
    * @brief Is SLAM enabled
    *
    * @return true when the tracker was constructed with one of the SLAM modes
@@ -1279,6 +1088,9 @@ public:
   const Slam& GetSlam() const;
 
 private:
+  /// Creates the odometry and, with `slam_enabled`, the SLAM from `params`, which already hold what the mode sets.
+  Tracker(const Rig& rig, const std::vector<ParamValue>& params, bool slam_enabled);
+
   Odometry odometry_;
   std::unique_ptr<Slam> slam_;  ///< null when SLAM is disabled
 };

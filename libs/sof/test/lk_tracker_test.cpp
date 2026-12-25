@@ -26,7 +26,6 @@
 #include <fstream>
 #include <random>
 
-#include "gflags/gflags.h"
 #ifdef WITH_OPENCV
 #include "opencv2/opencv.hpp"
 #endif
@@ -35,22 +34,22 @@
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #endif
 
-DEFINE_int32(dx, 5, "dx in pixels (integer)");
-DEFINE_int32(dy, 5, "dy in pixels (integer)");
-DEFINE_int32(num_features, 100, "number of features to detect and track");
-DEFINE_double(noise, 1., "noise level");
-DEFINE_string(test_file, "sof/left.png", "test image");
-DEFINE_string(left, "sof/left.png", "left test image");
-DEFINE_string(right, "sof/right.png", "right test image");
-
 namespace test {
 using namespace cuvslam;
+
+constexpr int kDx = 5;             // shift in pixels
+constexpr int kDy = 5;             // shift in pixels
+constexpr int kNumFeatures = 100;  // features to detect and track
+constexpr double kNoise = 1.;      // noise level
+constexpr char kTestFile[] = "sof/left.png";
+constexpr char kLeft[] = "sof/left.png";
+constexpr char kRight[] = "sof/right.png";
 
 static void TestShift(cuvslam::sof::IFeatureTracker& tracker) {
   const std::string testdata_folder = CUVSLAM_TEST_ASSETS;
 
   utils::ImageLoaderT image_loader;
-  ASSERT_TRUE(image_loader.load(testdata_folder + FLAGS_test_file));
+  ASSERT_TRUE(image_loader.load(testdata_folder + kTestFile));
 
   const ImageMatrixT& prev_image = image_loader.getImage().cast<float>();
   const size_t w = prev_image.cols();
@@ -60,11 +59,11 @@ static void TestShift(cuvslam::sof::IFeatureTracker& tracker) {
   current_image.setZero();
 
   const auto deltas = {
-      Vector2N(FLAGS_dx, FLAGS_dy),
+      Vector2N(kDx, kDy),
   };
 
   std::mt19937 engine(::testing::UnitTest::GetInstance()->random_seed());
-  const float noise_level = static_cast<float>(FLAGS_noise);
+  const float noise_level = static_cast<float>(kNoise);
   std::normal_distribution noise(0.f, noise_level);
 
   for (const auto& delta : deltas) {
@@ -94,8 +93,7 @@ static void TestShift(cuvslam::sof::IFeatureTracker& tracker) {
     std::vector<Vector2T> new_tracks;
 
     cuvslam::sof::GoodFeaturesToTrackDetector detector;
-    detector.computeGFTTAndSelectFeatures(cur_gradients_pyramid, 0, 0, 0, 0, nullptr, tracks, FLAGS_num_features,
-                                          new_tracks);
+    detector.computeGFTTAndSelectFeatures(cur_gradients_pyramid, 0, 0, 0, 0, nullptr, tracks, kNumFeatures, new_tracks);
 
     size_t n_tracked = 0;
     size_t n_acc1 = 0;
@@ -140,7 +138,7 @@ static void TestShift(cuvslam::sof::IFeatureTracker& tracker) {
       }
     }
 
-    auto total = FLAGS_num_features;
+    auto total = kNumFeatures;
 
     std::cout << "tracked:\t" << n_tracked << std::endl;
     std::cout << "total:\t\t" << total << std::endl;
@@ -170,10 +168,10 @@ static void TestStereo(cuvslam::sof::IFeatureTracker& tracker) {
   const std::string root = CUVSLAM_TEST_ASSETS;
 
   utils::ImageLoaderT left_loader;
-  ASSERT_TRUE(left_loader.load(root + FLAGS_left));
+  ASSERT_TRUE(left_loader.load(root + kLeft));
 
   utils::ImageLoaderT right_loader;
-  ASSERT_TRUE(right_loader.load(root + FLAGS_right));
+  ASSERT_TRUE(right_loader.load(root + kRight));
 
   const ImageMatrixT& left_image = left_loader.getImage().cast<float>();
   const ImageMatrixT& right_image = right_loader.getImage().cast<float>();
@@ -193,7 +191,7 @@ static void TestStereo(cuvslam::sof::IFeatureTracker& tracker) {
   std::vector<Vector2T> new_tracks;
 
   cuvslam::sof::GoodFeaturesToTrackDetector detector;
-  detector.computeGFTTAndSelectFeatures(left_g, 0, 0, 0, 0, nullptr, tracks, FLAGS_num_features, new_tracks);
+  detector.computeGFTTAndSelectFeatures(left_g, 0, 0, 0, 0, nullptr, tracks, kNumFeatures, new_tracks);
 
   std::ofstream tracker_log("tracker_log.txt");
 
@@ -259,7 +257,7 @@ void TestSequence(cuvslam::sof::IFeatureTracker& tracker) {
       // want to make sure that tracking works
       cuvslam::sof::TracksVector fake_tracks;
       std::vector<Vector2T> new_tracks;
-      detector.computeGFTTAndSelectFeatures(grad_p, 0, 0, 0, 0, nullptr, fake_tracks, FLAGS_num_features, new_tracks);
+      detector.computeGFTTAndSelectFeatures(grad_p, 0, 0, 0, 0, nullptr, fake_tracks, kNumFeatures, new_tracks);
 
       tracks.insert(tracks.end(), new_tracks.begin(), new_tracks.end());
     }
