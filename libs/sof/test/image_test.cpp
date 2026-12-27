@@ -17,6 +17,7 @@
 
 #include "common/include_gtest.h"
 #include "common/types.h"
+#include "sof/image_manager.h"
 #include "sof/sof_config.h"
 #include "utils/image_loader.h"
 
@@ -101,6 +102,32 @@ TEST(ImageTest, Visual_GF2TFeatureDetectorTest) {
   Settings sof_settings;
   GradientPyramidT gradientBuilder;
   EXPECT_TRUE(gradientBuilder.set(image));
+}
+
+TEST(ImageManagerTest, AcquireFallsBackToDepthPoolWhenNoDepthPoolEmpty) {
+  ImageManager manager;
+  manager.init(ImageShape{64, 48}, /*num_images_no_depth=*/0, /*use_gpu=*/false, /*num_imgs_with_depth=*/4);
+
+  auto ctx1 = manager.acquire();
+  ASSERT_NE(ctx1, nullptr);
+  auto ctx2 = manager.acquire_with_depth();
+  ASSERT_NE(ctx2, nullptr);
+  EXPECT_NE(ctx1, ctx2);
+}
+
+TEST(ImageManagerTest, AcquirePrefersNoDepthPoolBeforeDepthFallback) {
+  ImageManager manager;
+  manager.init(ImageShape{64, 48}, /*num_images_no_depth=*/1, /*use_gpu=*/false, /*num_imgs_with_depth=*/1);
+
+  auto ctx1 = manager.acquire();
+  ASSERT_NE(ctx1, nullptr);
+  EXPECT_FALSE(ctx1->support_depth());
+
+  auto ctx2 = manager.acquire();
+  ASSERT_NE(ctx2, nullptr);
+  EXPECT_TRUE(ctx2->support_depth());
+
+  EXPECT_EQ(manager.acquire(), nullptr);
 }
 
 }  // namespace test::sof

@@ -141,7 +141,7 @@ bool MultisensorOdometry::track(const Sources& curr_sources, const DepthSources&
       if (image == nullptr) {
         continue;
       }
-      if (image->support_depth()) {
+      if (image->support_depth() && depth_sources[cam_id].data != nullptr) {
         const auto& depthptr = depth_sources[cam_id];
 
         const ImageSource* mask_source = nullptr;

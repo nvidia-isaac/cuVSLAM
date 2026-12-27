@@ -104,7 +104,7 @@ bool RGBDOdometry::track(const Sources& curr_sources, const DepthSources& depth_
     if (image == nullptr) {
       continue;
     }
-    if (image->support_depth()) {
+    if (image->support_depth() && depth_sources[cam_id].data != nullptr) {
       camera_id_icp = cam_id;
 
       const auto& depthptr = depth_sources[cam_id];
