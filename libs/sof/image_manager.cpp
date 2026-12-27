@@ -41,6 +41,12 @@ std::shared_ptr<ImageContext> ImageManager::acquire() {
       return x;
     }
   }
+  for (std::shared_ptr<ImageContext> &x : depth_data) {
+    if (x.use_count() == 1) {
+      x->reset();  // clear all internal states
+      return x;
+    }
+  }
   return nullptr;
 }
 
