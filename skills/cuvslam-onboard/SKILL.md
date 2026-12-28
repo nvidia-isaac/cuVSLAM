@@ -1,19 +1,17 @@
 ---
 name: cuvslam-onboard
 description: >-
-  Set up NVIDIA cuVSLAM or PyCuVSLAM from wheels, source, or Docker; choose a tracking
-  mode; run dataset examples, live cameras, or SLAM mapping and localization, including
-  global localization without a pose hint.
-  Use for first-time installation and example setup. Exporting a recorded dataset
-  to a trajectory file belongs to cuvslam-trajectory; diagnosing an existing build
-  or tracking failure belongs to cuvslam-troubleshoot.
+  Install NVIDIA cuVSLAM, select tracking modes, and set up examples or live cameras. Do not use for existing tracking failures or trajectory export.
 license: NVIDIA Community License
 allowed-tools: Read Glob Grep Bash Edit Write WebFetch
 metadata:
   author: Zheng Wang <zhengwang@nvidia.com>
+  tags: [cuvslam, robotics, setup]
 ---
 
 # cuVSLAM Onboarding
+
+## Purpose
 
 Build, install, and run NVIDIA cuVSLAM — CUDA-accelerated visual odometry and SLAM.
 
@@ -39,11 +37,20 @@ Read its `README.md` and the relevant example README for version-specific requir
 
 Reuse paths and authorization already supplied by the user, and prefer an existing compatible environment.
 Ask for a clone, dataset, or virtual-environment destination only when it is needed and still unresolved.
-For a request for instructions only, explain the commands without starting downloads or builds.
+For an explanation-only request, provide commands without executing installation, downloads, builds,
+container launches, or tracking. This also applies to SLAM configuration examples.
 
 ---
 
-## 1. Requirements
+## Inputs
+
+Resolve the target platform, installed CUDA Toolkit major, Python version, checkout/environment paths, and the
+requested example or sensor rig. Explicit user choices take precedence over defaults. If those facts are already
+provided for an explanation-only question, answer directly without exploring the host environment.
+
+## Instructions
+
+### Requirements
 
 - Ubuntu 22+ (x86_64 or aarch64/Jetson)
 - CUDA Toolkit 12 or 13 (https://developer.nvidia.com/cuda/toolkit)
@@ -71,6 +78,7 @@ Visual place recognition (`use_vpr`, AnyLoc) also needs TensorRT 10 (`libnvinfer
 python3 -m venv .venv && source .venv/bin/activate
 pip install cuvslam_cu12-<version>-<tags>.whl   # or cuvslam_cu13-...
 pip install -r examples/requirements.txt   # rerun-sdk, numpy, etc.
+python -c "import cuvslam; print(cuvslam.get_version())"
 ```
 
 ## 3. Build from Source
@@ -206,12 +214,8 @@ python3 track_tum.py
 
 ### Multi-Camera (Tartan Ground, 6 stereo pairs)
 
-```bash
-cd examples/multicamera_edex
-pip install tartanair     # x86_64 only
-python3 download_tartan.py
-python3 track_multicamera_tartan.py
-```
+Follow [the Tartan Ground walkthrough](references/dataset-guides.md#tartan-ground-6-stereo-pairs)
+for download, platform constraints, and replay commands.
 
 ### Multisensor (Tartan Ground, RGB-D + optional IMU)
 
@@ -240,13 +244,7 @@ ready-made example exists; it does not mean the hardware integration is unsuppor
 
 ### EuRoC C++ example
 
-```bash
-cmake -S . -B build
-cmake --build build --target track_euroc
-./build/bin/track_euroc /path/to/euroc/mav0
-```
-
-With Rerun: `cmake -S . -B build -DUSE_RERUN=ON && cmake --build build --target track_euroc`
+Follow [the EuRoC C++ walkthrough](references/dataset-guides.md#euroc-mav) for build and run commands.
 
 ### C++ tools
 
@@ -306,3 +304,24 @@ Isaac ROS cuVSLAM wraps the C++ API as a ROS 2 node:
 - GitHub: https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam
 - Docs: https://nvidia-isaac-ros.github.io/concepts/visual_slam/cuvslam/index.html
 - Supports Humble on Jetson (JetPack 6.1/6.2) and x86_64 (Ubuntu 22.04+)
+
+## Output Format
+
+For setup advice, identify the compatible package/mode and give install plus import/version verification commands.
+For executed setup, report the environment path, observed product version, command result, and example output.
+
+## Examples
+
+- “Which wheel fits Python 3.12 and CUDA 13 on x86_64?” → choose the `cu13`, `cp312-abi3`, `x86_64` release
+  asset and show the virtual-environment install and `cuvslam.get_version()` verification commands above.
+- For dataset walkthroughs, load only the matching section of `references/dataset-guides.md`.
+
+## Troubleshooting
+
+If import fails after a C++ rebuild, reinstall the Python binding against that build. For persistent build or
+tracking failures, use `cuvslam-troubleshoot` if available, carrying forward the exact error and environment.
+
+## Limitations
+
+Wheel availability and camera examples depend on the product release. Read its README before selecting an asset.
+Use `cuvslam-trajectory` for a recorded-data trajectory deliverable; explanation-only tasks do not verify a runtime.

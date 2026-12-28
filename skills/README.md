@@ -46,3 +46,13 @@ into the configured workspace's `skills/` directory. Keep bundled scripts and re
 Repository paths mentioned in a skill refer to a separate cuVSLAM checkout, not its installation directory.
 
 After copying a skill, confirm it appears in the target agent and try a matching request.
+
+## Shared evaluation sandboxes
+
+All three customer skills can use the same cuVSLAM GPU SandboxTemplate pair, one template for Claude Code and
+one for Codex. The shared image recipe and staging tool live in [.eval-sandbox/](.eval-sandbox/README.md).
+Select the skill's own cases with `prepare_gpu_eval.py --skill <skill-name>` and pass the same registered
+`--claude-template` / `--codex-template` names for each skill. Every trial gets an isolated sandbox instance.
+Datasets and case-specific fixtures are staged separately; the runtime image contains no evaluated skills.
+Clean-install/source-build and ROS execution cases require suitable environment variants rather than relying
+on the prepared Python runtime. See the shared guide for provisioning status and commands.

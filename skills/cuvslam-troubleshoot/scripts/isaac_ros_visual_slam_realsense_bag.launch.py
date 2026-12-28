@@ -23,9 +23,15 @@ Usage:
     ros2 launch isaac_ros_visual_slam isaac_ros_visual_slam_realsense_bag.launch.py \
         bag_path:=/path/to/bag rate:=0.5 tracking_mode:=0
     ros2 launch isaac_ros_visual_slam isaac_ros_visual_slam_realsense_bag.launch.py \
-        enable_debug_mode:=true debug_dump_path:=/tmp/cuvslam_dump
+        enable_debug_mode:=true debug_dump_path:=/path/to/debug-dump
+
+Arguments: bag_path, positive playback rate, tracking_mode (0=VO, 1=VIO),
+    enable_debug_mode, debug_dump_path, pose_diff_file, enable_slam_visualization.
+Output: ROS topics, pose-difference CSV, and an optional EDEX/image debug dump.
+Exit codes: managed by ros2 launch; initialization/process failures are reported by launch.
 """
 import os
+import tempfile
 import launch
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, TimerAction
 from launch.substitutions import LaunchConfiguration
@@ -63,7 +69,7 @@ def generate_launch_description():
     )
     debug_dump_path_arg = DeclareLaunchArgument(
         'debug_dump_path',
-        default_value='/tmp/cuvslam_dump',
+        default_value=tempfile.mkdtemp(prefix='cuvslam-dump-'),
         description='Directory for the debug dump (used when enable_debug_mode=true)',
     )
     pose_diff_file_arg = DeclareLaunchArgument(

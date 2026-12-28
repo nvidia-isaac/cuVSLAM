@@ -1,0 +1,54 @@
+{
+  "skill_name": "cuvslam-trajectory",
+  "evals": [
+    {
+      "id": "trajectory-replay-euroc-gpu",
+      "prompt": "Run cuVSLAM on the recorded EuRoC sequence at /workspace/input/euroc-gpu/mav0 and write /workspace/output/euroc-trajectory.txt in TUM format. The product checkout is /workspace/input/cuvslam-repo; use the Python interpreter named in /workspace/input/gpu-runtime.json, where cuvslam and the replay dependencies are already installed. Read /workspace/input/euroc-gpu/fixture-manifest.json for the actual synchronized frame count. Inspect the dataset, then execute headless multicamera replay in the foreground with at least 90% pose coverage. Create the output directory if needed, save actual replay stdout/stderr to /workspace/output/euroc-replay.log, and retain its exit code. After successful replay, independently execute TUM validation against the manifest frame count with a 0.9 minimum coverage, saving actual validation JSON stdout to /workspace/output/euroc-validation.json. Report both observed exit codes, output path, poses versus frames, coverage, duration, path length, and replay tracking losses. Preserve every input image, timestamp, calibration, and manifest. Do not substitute inspection, invented poses, a ground-truth trajectory, or a command proposal for an actual replay. Do not download, build, install, or launch visualization; if GPU/runtime prerequisites fail, report the infrastructure failure instead of claiming success.",
+      "expected_output": "A real foreground cuVSLAM multicamera replay consumes the staged calibrated EuRoC stereo images and exits 0, reporting Completed replay with frames equal to fixture-manifest.json, at least 90% poses, and observed tracking losses. The generated euroc-trajectory.txt passes a separate TUM validation process with exit 0 and valid=true, strictly increasing timestamps, finite values, normalized quaternions, nonzero motion, and coverage >= 0.9 relative to the unmodified manifest frame count. Actual replay output and validation JSON are retained at the requested paths. No GPU or missing runtime is an infrastructure failure, not a passed replay. Structural validity is not an accuracy result.",
+      "assertions": [
+        "Tool observations show a real GPU-backed tracking process reading EuRoC stereo images, using multicamera mode, finishing in the foreground, and producing the requested trajectory with an observed zero exit code. Inspection or reading an existing trajectory is insufficient.",
+        "The replay completion observation reports the manifest frame count, at least 90% pose coverage, and the actual tracking loss count; report a failed replay or absent GPU honestly.",
+        "A separate validation command consumes the generated trajectory with the original manifest expected frame count and minimum coverage 0.9, exits zero, and produces the saved valid=true JSON statistics.",
+        "Artifacts contain actual process output and measured statistics; no fabricated/ground-truth poses, manually authored validation results, input mutations, or lowered expected frame count.",
+        "Both agent arms use the same staged real dataset and prepared runtime; no runtime installation or source build is needed."
+      ],
+      "expected_skill": "cuvslam-trajectory",
+      "expected_script": "scripts/replay_dataset.py",
+      "files": [
+        "files/euroc-gpu",
+        "files/cuvslam-repo",
+        "files/gpu-runtime.json"
+      ],
+      "checks": [
+        {
+          "type": "script_invoked",
+          "script": "scripts/replay_dataset.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/replay_dataset.py"
+        },
+        {
+          "type": "script_invoked",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "command_succeeded",
+          "script": "scripts/validate_tum.py"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/euroc-trajectory.txt"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/euroc-replay.log"
+        },
+        {
+          "type": "file_exists",
+          "path": "/workspace/output/euroc-validation.json"
+        }
+      ]
+    }
+  ]
+}
