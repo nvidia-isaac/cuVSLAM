@@ -99,7 +99,7 @@ tracked worktree differs from `HEAD`.
 ## Task: build a draft release
 
 The release procedure, including patch releases and the cherry-pick rule, is in the "Releases" section of
-[DEVELOPMENT.md](../../DEVELOPMENT.md). The workflow side:
+[DEVELOPMENT.md](../../../DEVELOPMENT.md). The workflow side:
 
 1. Create or update a branch named `release/v<VERSION>`, where `VERSION` on that branch already holds the new version.
 2. Manually dispatch `Nightly Build & Test` from that branch. Release dispatches always build, even without commits in the last 24 hours.
